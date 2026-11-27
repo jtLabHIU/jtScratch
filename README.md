@@ -38,6 +38,9 @@ Activation through `addonman open jtScratch shell` or `terminal` also uses
 `--no-clone`; directly running `jtScratch activate` allows cloning. It then
 leaves an interactive shell open in the jtScratch addon directory. VS Code may
 ask permission to run the automatic workspace task the first time.
+If repositories or `.nvmrc` are missing, managed activation still opens the
+addon shell and sets its activation marker, but the required Node.js version
+cannot be activated until its version file is available.
 
 Run `jtScratch build` from the activated shell to build `scratch-editor` with
 `npm run build`.

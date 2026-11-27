@@ -347,8 +347,23 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
 fi
 
 if [ -n "$incomplete" ]; then
-    echo "Error: Repository or Node.js version information is missing. Run 'jtScratch install \"$jt_scratch_repos\"' to prepare the repositories." >&2
-    exit 1
+    echo >&2
+    echo "============================================================" >&2
+    echo "ACTION REQUIRED: Repositories or Node.js version information are missing." >&2
+    echo "To prepare them, copy and run this command:" >&2
+    echo >&2
+    if [ -L "$repos_link" ]; then
+        printf '  jtScratch install %q\n' "$jt_scratch_repos" >&2
+        echo >&2
+        echo "Use the existing repository link target shown above." >&2
+    else
+        echo "  jtScratch install" >&2
+        echo >&2
+        echo "To use a different location, append its absolute path to the command." >&2
+    fi
+    echo "============================================================" >&2
+    echo >&2
+    exit 10
 fi
 
 # Avoid selecting a clone location until a no-clone setup is complete.

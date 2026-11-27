@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -80,23 +81,36 @@ class ScriptValidationTests(unittest.TestCase):
                 ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone"],
                 env=environment, capture_output=True, text=True,
             )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(result.stderr.count("Run 'jtScratch install "), 1)
+            self.assertEqual(result.returncode, 10)
+            self.assertEqual(result.stderr.splitlines().count("  jtScratch install"), 1)
+            self.assertIn("ACTION REQUIRED", result.stderr)
+            self.assertIn("append its absolute path to the command", result.stderr)
             self.assertFalse((addon / "repos").is_symlink())
             self.assertFalse((root / "jtScratchRepos").exists())
 
-            target = root / "existing-repos"
+            target = root / "existing repos 'quoted'"
+            (addon / "repos").symlink_to(os.path.relpath(target, addon), target_is_directory=True)
+            result = subprocess.run(
+                ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone"],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 10)
+            command = next(line for line in result.stderr.splitlines() if line.startswith("  jtScratch install "))
+            self.assertEqual(shlex.split(command), ["jtScratch", "install", str(target)])
+            self.assertFalse(target.exists())
+
             target.mkdir()
-            (addon / "repos").symlink_to("../existing-repos", target_is_directory=True)
             editor = target / "scratch-editor"
             subprocess.run(["git", "init", "-q", str(editor)], check=True)
             result = subprocess.run(
                 ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone"],
                 env=environment, capture_output=True, text=True,
             )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(result.stderr.count("Run 'jtScratch install "), 1)
-            self.assertIn(str(target), result.stderr)
+            self.assertEqual(result.returncode, 10)
+            self.assertEqual(result.stderr.count("  jtScratch install "), 1)
+            command = next(line for line in result.stderr.splitlines() if line.startswith("  jtScratch install "))
+            self.assertEqual(shlex.split(command), ["jtScratch", "install", str(target)])
+            self.assertIn("existing repository link target", result.stderr)
             self.assertIn(".nvmrc", result.stderr)
             self.assertNotIn("nvm install", calls.read_text())
             self.assertNotIn("npm ", calls.read_text())
@@ -132,6 +146,101 @@ class ScriptValidationTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((addon / "repos").resolve(), target)
+
+    def test_addonman_starts_shell_when_repositories_are_missing(self):
+        manager = ADDON_DIR.parent / "scripts/addonman"
+        if not manager.is_file():
+            self.skipTest("addonman is not available")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            scripts = addon / "scripts"
+            scripts.mkdir(parents=True)
+            for name in ("jtScratch", "activate", "install"):
+                wrapper = scripts / name
+                script = shlex.quote(str(ADDON_DIR / "scripts" / name))
+                wrapper.write_text(f'#!/bin/sh\nexec /bin/bash {script} "$@"\n')
+                wrapper.chmod(0o755)
+            commands = root / "commands"
+            commands.mkdir()
+            for name, body in (
+                ("sudo", 'if [ -n "$FAIL_SUDO" ]; then exit 1; fi'),
+                ("dpkg", "echo i386"),
+                ("git", "exit 0"),
+                ("bash", 'printf "%s\\n%s\\n%s\\n" "$PWD" "$ETROBO_ADDON_JTSCRATCH_ACTIVATION" "$*" > "$SHELL_CAPTURE"'),
+            ):
+                command = commands / name
+                command.write_text(f"#!/bin/sh\n{body}\n")
+                command.chmod(0o755)
+            nvm = root / "nvm"
+            nvm.mkdir()
+            (nvm / "nvm.sh").write_text("nvm() { return 0; }\n")
+            capture = root / "shell-capture"
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root), ETROBO_USERPROFILE=str(root),
+                ETROBO_OS="linux", NVM_DIR=str(nvm), SHELL_CAPTURE=str(capture),
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}", FAIL_SUDO="",
+            )
+            result = subprocess.run(
+                ["/bin/bash", str(manager), "open", "jtScratch", "shell"],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(capture.read_text().splitlines(), [str(addon), "activated", "-i"])
+            self.assertEqual(result.stderr.splitlines().count("  jtScratch install"), 1)
+            self.assertIn("ACTION REQUIRED", result.stderr)
+            self.assertIn("append its absolute path to the command", result.stderr)
+            self.assertIn("without activating a Node.js version", result.stderr)
+            self.assertFalse((addon / "repos").exists())
+
+            capture.unlink()
+            environment["FAIL_SUDO"] = "fail"
+            result = subprocess.run(
+                ["/bin/bash", str(manager), "open", "jtScratch", "shell"],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not update the APT package lists", result.stderr)
+            self.assertFalse(capture.exists())
+
+    def test_partial_activation_uses_available_node_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            editor = addon / "repos/scratch-editor"
+            editor.mkdir(parents=True)
+            (editor / ".nvmrc").write_text("20\n")
+            scripts = addon / "scripts"
+            scripts.mkdir()
+            installer = scripts / "install"
+            installer.write_text('#!/bin/sh\necho "Repository setup is incomplete." >&2\nexit 10\n')
+            installer.chmod(0o755)
+            nvm = root / "nvm"
+            nvm.mkdir()
+            (nvm / "nvm.sh").write_text('nvm() { export NODE_SWITCHED="yes"; }\n')
+            commands = root / "commands"
+            commands.mkdir()
+            shell = commands / "bash"
+            shell.write_text(
+                '#!/bin/sh\nprintf "%s\\n%s\\n%s\\n" "$PWD" '
+                '"$ETROBO_ADDON_JTSCRATCH_ACTIVATION" "$NODE_SWITCHED" > "$SHELL_CAPTURE"\n'
+            )
+            shell.chmod(0o755)
+            capture = root / "shell-capture"
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root), ETROBO_OS="linux", NVM_DIR=str(nvm),
+                ETROBO_ADDON_ACTIVATION_SOURCE="addonman", SHELL_CAPTURE=str(capture),
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}",
+            )
+            result = subprocess.run(
+                ["/bin/bash", str(ADDON_DIR / "scripts/activate")],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(capture.read_text().splitlines(), [str(addon), "activated", "yes"])
+            self.assertIn("Repository setup is incomplete.", result.stderr)
 
     def test_activation_passes_no_clone_only_for_managed_launches(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -200,6 +309,26 @@ class ScriptValidationTests(unittest.TestCase):
                     "https://github.com/jtLabHIU/s3h.git",
                 ],
             )
+
+            existing = root / "existing-repos"
+            for name in ("scratch-editor", "s3h"):
+                subprocess.run([git, "init", "-q", str(existing / name)], check=True)
+            (existing / "scratch-editor/.nvmrc").write_text("20\n")
+            link = root / "jtScratch/repos"
+            link.unlink()
+            link.symlink_to(existing, target_is_directory=True)
+            (root / "calls").write_text("")
+            result = subprocess.run(
+                ["bash", str(ADDON_DIR / "scripts/install"), str(existing)],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                (root / "calls").read_text().splitlines(),
+                ["https://github.com/jtLabHIU/scratch-desktop.git"],
+            )
+            self.assertTrue((existing / "scratch-desktop/.git").is_dir())
+            self.assertNotIn("ACTION REQUIRED", result.stderr)
 
     def test_windows_activation_passes_no_clone_to_installer(self):
         with tempfile.TemporaryDirectory() as temporary:
