@@ -11,7 +11,11 @@ NTFS).
 
 The installer clones `scratch-editor`, `scratch-desktop`, and then `s3h` when
 their directories do not already exist. Existing Git repositories are reused
-without cloning, and `npm install` is run in each case. The installer reads
+without cloning, and `npm install` is run in each case. On Windows this uses
+Windows npm after installing Windows Node.js; the repository location must be
+on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
+sequentially (`--foreground-scripts`) to avoid races in native package caches;
+this may increase installation time. The installer reads
 the Node.js version from `scratch-editor/.nvmrc`, installs and activates it
 with nvm, and installs nvm itself if needed. It uses `sudo apt` to install
 Git, curl, and the build tools required by native npm dependencies
@@ -44,28 +48,24 @@ cannot be activated until its version file is available.
 The lowercase command `jtscratch` is also available as an alias for
 `jtScratch`.
 
-Run `jtScratch build` from the activated shell to build `scratch-editor` with
-`npm run build`.
-
-Run `jtScratch build desktop` from an activated Windows shell or terminal to
+Run `jtScratch build` from an activated Windows shell or terminal to
 build an unsigned Windows NSIS x64 package of `scratch-desktop`. The package
 is written to `scratch-desktop/dist`. The build runs on Windows with Windows
 Node.js; it does not use Wine. Build output is saved to `logs/build_scratch-desktop.log`
 and replaced on each build.
 
-Run `jtScratch start` from the activated shell to start `scratch-editor` with
-`npm start`. If representative workspace build outputs are missing, it first
-runs `jtScratch build`; a failed or incomplete build prevents the server from
-starting. The build generates or replaces files in the editor checkout and
-overwrites `logs/build_scratch-editor.log`. This check does not detect stale
-outputs after source changes; run `jtScratch build` explicitly when needed.
-
-Run `jtScratch start desktop` from an activated Windows shell or terminal to
+Run `jtScratch start` from an activated Windows shell or terminal to
 start the `scratch-desktop` Electron application. If build outputs are missing,
-it first runs `jtScratch build desktop`; a failed build prevents the application
+it first runs `jtScratch build`; a failed or incomplete build prevents the application
 from starting. The Electron application runs in a native Windows process with
 Windows Node.js. Desktop build and start refresh their Windows PATH from the
 registry, including the nvm-windows directories, before locating npm.
+Existing `desktop` arguments remain supported as aliases. `build devserv` and
+`start devserv` are reserved for future Ubuntu support and currently report an
+error. Existing Linux-installed `node_modules` must be preserved or removed
+before preparing Windows dependencies; the installer rejects a `.bin`
+directory without Windows `.cmd` files, but cannot detect every mixed tree.
+It does not delete dependencies.
 
 ## Memory requirements
 

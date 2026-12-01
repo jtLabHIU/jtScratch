@@ -276,6 +276,12 @@ install_repository() {
         return
     fi
 
+    # Install Windows dependencies after Windows Node.js is ready.
+    if [ "$ETROBO_OS" == "win" ]; then
+        echo "Deferring $name npm dependencies until Windows Node.js is ready." | tee -a "$log_file"
+        return
+    fi
+
     # install npm dependencies
     echo "Installing npm dependencies for $name ..." | tee -a "$log_file"
     bash -c 'cd "$1" && npm install' jtScratch-install "$repo_dir" 2>&1 | tee -a "$log_file"
@@ -344,6 +350,34 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
         echo "Error: Could not install Windows Node.js $node_version. See $windows_node_log" >&2
         exit 1
     fi
+
+    # Install dependencies with Windows npm instead of mixing Linux and Windows trees.
+    if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
+        echo "Error: Windows npm helper not found: $addon_dir/scripts/windows-npm.sh" >&2
+        exit 1
+    fi
+    . "$addon_dir/scripts/windows-npm.sh"
+    for name in scratch-editor scratch-desktop s3h; do
+        repo_dir="$jt_scratch_repos/$name"
+        if [ ! -d "$repo_dir" ]; then
+            continue
+        fi
+        log_file="$logs_dir/install_$name.log"
+        if [ -d "$repo_dir/node_modules/.bin" ] && [ -z "$(find "$repo_dir/node_modules/.bin" -maxdepth 1 -name '*.cmd' -print -quit)" ]; then
+            echo "Error: Existing dependencies in $repo_dir may be for Linux. Preserve or remove them before installing Windows dependencies." >&2
+            exit 1
+        fi
+        echo "Installing Windows npm dependencies for $name (network access may be required) ..." | tee -a "$log_file"
+        if [ "$?" != "0" ]; then
+            echo "Error: Could not write install log: $log_file" >&2
+            exit 1
+        fi
+        windows_npm "$repo_dir" install 2>&1 | tee -a "$log_file"
+        if [ "$?" != "0" ]; then
+            echo "Error: Could not install Windows dependencies for $name. See $log_file" >&2
+            exit 1
+        fi
+    done
 fi
 
 if [ -n "$incomplete" ]; then

@@ -6,125 +6,67 @@ subcommand="start"
 # by TANAHASHI, Jiro(aka jtFuruhata) <jt@do-johodai.ac.jp>
 # Released under the MIT license
 # https://opensource.org/licenses/mit-license.php
-#
 
-# Resolve the addon directory and script revision used by --version.
 addon_dir="$ETROBO_ADDON/$addon_name"
-ver=`git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/start`
+ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/start)"
 
-# Show usage or version information without starting the editor.
+# Validate the requested target before starting anything.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch start [desktop]"
+    echo "usage: jtScratch start [desktop|devserv]"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
-fi
-
-# Forward desktop startup to PowerShell when running on Windows.
-if [ "$1" == "desktop" ]; then
-    if [ -z "$ETROBO_OS" ]; then
-        echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
-        exit 1
-    fi
-    if [ "$ETROBO_OS" != "win" ] && [ "$ETROBO_OS" != "osx" ]; then
-        echo "Error: desktop start is only available on Windows." >&2
-        exit 1
-    fi
-
-    # Convert the addon and repository paths for Windows PowerShell.
-    if [ "$(command -v powershell.exe)" == "" ] || [ "$(command -v wslpath)" == "" ]; then
-        echo "Error: powershell.exe and wslpath are required to start Scratch Desktop." >&2
-        exit 1
-    fi
-    addon_dir_windows="$(wslpath -w "$addon_dir")"
-    if [ "$?" != "0" ] || [ -z "$addon_dir_windows" ]; then
-        echo "Error: Could not convert the addon directory to a Windows path: $addon_dir" >&2
-        exit 1
-    fi
-    desktop_dir="$addon_dir/repos/scratch-desktop"
-    if [ ! -d "$desktop_dir" ]; then
-        echo "Error: scratch-desktop repository not found: $desktop_dir" >&2
-        exit 1
-    fi
-    desktop_dir_windows="$(wslpath -w "$desktop_dir")"
-    if [ "$?" != "0" ] || [ -z "$desktop_dir_windows" ]; then
-        echo "Error: Could not convert the scratch-desktop directory to a Windows path: $desktop_dir" >&2
-        exit 1
-    fi
-
-    # Start the Electron application with Windows paths.
-    powershell.exe -NoProfile -ExecutionPolicy Bypass \
-        -File "$addon_dir_windows\scripts\start.ps1" -AddonDir "$addon_dir_windows" \
-        -DesktopDir "$desktop_dir_windows"
-    exit "$?"
-fi
-
-# Locate the scratch-editor repository and verify that it is installed.
-scratch_editor_dir="$addon_dir/repos/scratch-editor"
-
-if [ ! -f "$scratch_editor_dir/package.json" ]; then
-    echo "Error: scratch-editor repository not found at $scratch_editor_dir" >&2
+elif [ "$1" == "devserv" ]; then
+    echo "Error: Ubuntu devserv support is not implemented yet." >&2
+    exit 1
+elif [ "$#" -gt 1 ] || { [ -n "$1" ] && [ "$1" != "desktop" ]; }; then
+    echo "Error: Invalid start arguments. Use: jtScratch start [desktop|devserv]" >&2
     exit 1
 fi
 
-# Require npm, which is made available by activating the jtScratch environment.
-if [ "$(command -v npm)" == "" ]; then
-    echo "Error: npm is not available. Run 'jtScratch activate' first." >&2
+if [ -z "$ETROBO_OS" ]; then
+    echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
+    exit 1
+fi
+if [ "$ETROBO_OS" != "win" ]; then
+    echo "Error: Scratch Desktop start is only available on Windows." >&2
     exit 1
 fi
 
-# Check representative outputs from the editor's workspace builds.
-build_outputs=(
-    "packages/task-herder/dist/task-herder.js"
-    "packages/task-herder/dist/task-herder.umd.cjs"
-    "packages/task-herder/dist/index.d.ts"
-    "packages/scratch-storage/dist/node/scratch-storage.js"
-    "packages/scratch-storage/dist/web/scratch-storage.js"
-    "packages/scratch-storage/dist/types/index.d.ts"
-    "packages/scratch-svg-renderer/dist/node/scratch-svg-renderer.js"
-    "packages/scratch-paint/dist/web/scratch-paint.js"
-    "packages/scratch-render/dist/node/scratch-render.js"
-    "packages/scratch-vm/dist/node/scratch-vm.js"
-    "packages/scratch-gui/dist/scratch-gui.js"
-    "packages/scratch-gui/dist/scratch-gui-standalone.js"
-)
-missing_build_output() {
-    local output
-    for output in "${build_outputs[@]}"; do
-        if [ ! -f "$scratch_editor_dir/$output" ]; then
-            echo "$output"
-            return 0
-        fi
-    done
-    return 1
-}
+# Check the Windows desktop repository and npm dependencies.
+desktop_dir="$addon_dir/repos/scratch-desktop"
+if [ ! -f "$desktop_dir/package.json" ]; then
+    echo "Error: scratch-desktop repository not found at $desktop_dir. Run jtScratch install first." >&2
+    exit 1
+fi
+if [ ! -f "$desktop_dir/node_modules/.bin/rimraf.cmd" ] || [ ! -f "$desktop_dir/node_modules/.bin/electron-builder.cmd" ]; then
+    echo "Error: Windows scratch-desktop dependencies are missing. Run jtScratch install first." >&2
+    exit 1
+fi
+if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
+    echo "Error: Windows npm helper not found: $addon_dir/scripts/windows-npm.sh" >&2
+    exit 1
+fi
+. "$addon_dir/scripts/windows-npm.sh"
 
-missing_output="$(missing_build_output)"
-if [ -n "$missing_output" ]; then
-    echo "scratch-editor build output is missing ($missing_output). Building before starting..."
+# Build missing desktop output before starting Electron.
+if [ ! -f "$desktop_dir/dist/main/main.js" ] || [ ! -f "$desktop_dir/dist/renderer/index.html" ]; then
+    echo "scratch-desktop build output is missing. Building before starting..."
     "$addon_dir/scripts/build"
     if [ "$?" != "0" ]; then
-        echo "Error: scratch-editor build failed; the development server was not started." >&2
+        echo "Error: scratch-desktop build failed; the Electron application was not started." >&2
         exit 1
     fi
-    missing_output="$(missing_build_output)"
-    if [ -n "$missing_output" ]; then
-        echo "Error: scratch-editor build output is still missing after building: $missing_output" >&2
+    if [ ! -f "$desktop_dir/dist/main/main.js" ] || [ ! -f "$desktop_dir/dist/renderer/index.html" ]; then
+        echo "Error: scratch-desktop build output is still missing after building." >&2
         exit 1
     fi
 fi
 
-# Enter the editor repository before invoking its start script.
-cd "$scratch_editor_dir"
+# Start the Electron application with Windows npm.
+windows_npm "$desktop_dir" start
 if [ "$?" != "0" ]; then
-    echo "Error: Could not access scratch-editor directory: $scratch_editor_dir" >&2
-    exit 1
-fi
-
-# Start the scratch-editor application and report a failed launch.
-npm start
-if [ "$?" != "0" ]; then
-    echo "Error: scratch-editor start failed." >&2
+    echo "Error: scratch-desktop start failed." >&2
     exit 1
 fi

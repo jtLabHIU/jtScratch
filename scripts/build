@@ -4,116 +4,80 @@ addon_name="jtScratch"
 subcommand="build"
 # Copyright (c) 2026 jtLab, Hokkaido Information University
 # Contextualized by TANAHASHI, Jiro(aka jtFuruhata) <jt@do-johodai.ac.jp>
-# Assisted by Copilot and Gemini
 # Released under the MIT license
 # https://opensource.org/licenses/mit-license.php
-#
-# Resolve the addon directory and script revision used by --version.
-addon_dir="$ETROBO_ADDON/$addon_name"
-ver=`git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/build`
 
-# Show usage or version information without building.
+addon_dir="$ETROBO_ADDON/$addon_name"
+ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/build)"
+
+# Validate the requested target before creating a log.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch build [desktop]"
+    echo "usage: jtScratch build [desktop|devserv]"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
-fi
-
-# Prepare the log for the selected repository.
-logs_dir="$addon_dir/logs"
-mkdir -p "$logs_dir"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not create log directory: $logs_dir" >&2
+elif [ "$1" == "devserv" ]; then
+    echo "Error: Ubuntu devserv support is not implemented yet." >&2
+    exit 1
+elif [ "$#" -gt 1 ] || { [ -n "$1" ] && [ "$1" != "desktop" ]; }; then
+    echo "Error: Invalid build arguments. Use: jtScratch build [desktop|devserv]" >&2
     exit 1
 fi
-if [ "$1" == "desktop" ]; then
-    log_file="$logs_dir/build_scratch-desktop.log"
-else
-    log_file="$logs_dir/build_scratch-editor.log"
+
+if [ -z "$ETROBO_OS" ]; then
+    echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
+    exit 1
 fi
-: > "$log_file"
+if [ "$ETROBO_OS" != "win" ]; then
+    echo "Error: Scratch Desktop build is only available on Windows." >&2
+    exit 1
+fi
+
+# Validate the desktop repository and its Windows dependencies.
+desktop_dir="$addon_dir/repos/scratch-desktop"
+if [ ! -f "$desktop_dir/package.json" ]; then
+    echo "Error: scratch-desktop repository not found at $desktop_dir. Run jtScratch install first." >&2
+    exit 1
+fi
+if [ ! -f "$desktop_dir/node_modules/.bin/rimraf.cmd" ] || [ ! -f "$desktop_dir/node_modules/.bin/electron-builder.cmd" ]; then
+    echo "Error: Windows scratch-desktop dependencies are missing. Run jtScratch install first." >&2
+    exit 1
+fi
+if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
+    echo "Error: Windows npm helper not found: $addon_dir/scripts/windows-npm.sh" >&2
+    exit 1
+fi
+. "$addon_dir/scripts/windows-npm.sh"
+
+# Record each build step and stop when a command or log write fails.
+logs_dir="$addon_dir/logs"
+log_file="$logs_dir/build_scratch-desktop.log"
+mkdir -p "$logs_dir" && : > "$log_file"
 if [ "$?" != "0" ]; then
-    echo "Error: Could not write log file: $log_file" >&2
+    echo "Error: Could not write build log: $log_file" >&2
     exit 1
 fi
 set -o pipefail
 echo "Build log: $log_file" | tee -a "$log_file"
 if [ "$?" != "0" ]; then
-    echo "Error: Could not write log file: $log_file" >&2
+    echo "Error: Could not write build log: $log_file" >&2
     exit 1
 fi
-
-# Build the Windows Scratch Desktop package when the desktop option is requested.
-if [ "$1" == "desktop" ]; then
-    if [ -z "$ETROBO_OS" ]; then
-        echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
+for action in clean fetch compile package; do
+    echo "Running Windows npm $action..." | tee -a "$log_file"
+    if [ "$?" != "0" ]; then
+        echo "Error: Could not write build log: $log_file" >&2
         exit 1
     fi
-    if [ "$ETROBO_OS" != "win" ] && [ "$ETROBO_OS" != "osx" ]; then
-        echo "Error: desktop build is only available on Windows." >&2
+    windows_npm "$desktop_dir" "$action" 2>&1 | tee -a "$log_file"
+    if [ "$?" != "0" ]; then
+        echo "Error: scratch-desktop $action failed. See $log_file" >&2
         exit 1
     fi
-
-    # Convert the addon and repository paths for Windows PowerShell.
-    if [ "$(command -v powershell.exe)" == "" ] || [ "$(command -v wslpath)" == "" ]; then
-        echo "Error: powershell.exe and wslpath are required to build Scratch Desktop." >&2
-        exit 1
-    fi
-    addon_dir_windows="$(wslpath -w "$addon_dir")"
-    if [ "$?" != "0" ] || [ -z "$addon_dir_windows" ]; then
-        echo "Error: Could not convert the addon directory to a Windows path: $addon_dir" >&2
-        exit 1
-    fi
-    desktop_dir="$addon_dir/repos/scratch-desktop"
-    if [ ! -d "$desktop_dir" ]; then
-        echo "Error: scratch-desktop repository not found: $desktop_dir" >&2
-        exit 1
-    fi
-    desktop_dir_windows="$(wslpath -w "$desktop_dir")"
-    if [ "$?" != "0" ] || [ -z "$desktop_dir_windows" ]; then
-        echo "Error: Could not convert the scratch-desktop directory to a Windows path: $desktop_dir" >&2
-        exit 1
-    fi
-
-    # Build the Electron application with Windows paths.
-    powershell.exe -NoProfile -ExecutionPolicy Bypass \
-        -File "$addon_dir_windows\scripts\build.ps1" -AddonDir "$addon_dir_windows" \
-        -DesktopDir "$desktop_dir_windows"
-    exit "$?"
-fi
-
-# Build the scratch-editor repository when the desktop option was not requested.
-scratch_editor_dir="$addon_dir/repos/scratch-editor"
-
-if [ ! -f "$scratch_editor_dir/package.json" ]; then
-    echo "Error: scratch-editor repository not found at $scratch_editor_dir" >&2
-    exit 1
-fi
-
-# Require npm, which is made available by activating the jtScratch environment.
-if [ "$(command -v npm)" == "" ]; then
-    echo "Error: npm is not available. Run 'jtScratch activate' first." >&2
-    exit 1
-fi
-
-# Enter the editor repository and run its production build.
-cd "$scratch_editor_dir"
+done
+echo "Windows Scratch Desktop build completed successfully." | tee -a "$log_file"
 if [ "$?" != "0" ]; then
-    echo "Error: Could not access scratch-editor directory: $scratch_editor_dir" >&2
-    exit 1
-fi
-
-npm run build 2>&1 | tee -a "$log_file"
-if [ "$?" != "0" ]; then
-    echo "Error: scratch-editor build failed. See $log_file" >&2
-    exit 1
-fi
-
-# Confirm the editor build completed successfully.
-echo "scratch-editor build completed successfully." | tee -a "$log_file"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not write log file: $log_file" >&2
+    echo "Error: Could not write build log: $log_file" >&2
     exit 1
 fi
