@@ -8,7 +8,9 @@
 
 param (
     [Parameter(Mandatory = $true)]
-    [string]$AddonDir
+    [string]$AddonDir,
+    [Parameter(Mandatory = $true)]
+    [string]$DesktopDir
 )
 
 $script_name = "start.ps1"
@@ -28,7 +30,7 @@ try {
     }
 
     # Locate the scratch-desktop repository.
-    $scratch_desktop_dir = Join-Path $addon_dir 'repos' 'scratch-desktop'
+    $scratch_desktop_dir = $DesktopDir
     if (-not (Test-Path -LiteralPath $scratch_desktop_dir -PathType Container)) {
         throw "scratch-desktop repository not found: $scratch_desktop_dir"
     }
@@ -82,8 +84,8 @@ try {
 
     if ($missing_build_output) {
         Write-Output "scratch-desktop build output is missing. Building before starting..."
-        $build_script = Join-Path $addon_dir 'scripts' 'build.ps1'
-        & $build_script
+        $build_script = Join-Path $addon_dir 'scripts\build.ps1'
+        & $build_script -AddonDir $addon_dir -DesktopDir $scratch_desktop_dir
         if ($LASTEXITCODE -ne 0) {
             throw "scratch-desktop build failed; the Electron application was not started."
         }

@@ -32,10 +32,31 @@ if [ "$1" == "desktop" ]; then
         exit 1
     fi
 
-    # Call the Windows PowerShell script to start the Electron application.
-    # Pass the addon directory to PowerShell as a script parameter.
+    # Convert the addon and repository paths for Windows PowerShell.
+    if [ "$(command -v powershell.exe)" == "" ] || [ "$(command -v wslpath)" == "" ]; then
+        echo "Error: powershell.exe and wslpath are required to start Scratch Desktop." >&2
+        exit 1
+    fi
+    addon_dir_windows="$(wslpath -w "$addon_dir")"
+    if [ "$?" != "0" ] || [ -z "$addon_dir_windows" ]; then
+        echo "Error: Could not convert the addon directory to a Windows path: $addon_dir" >&2
+        exit 1
+    fi
+    desktop_dir="$addon_dir/repos/scratch-desktop"
+    if [ ! -d "$desktop_dir" ]; then
+        echo "Error: scratch-desktop repository not found: $desktop_dir" >&2
+        exit 1
+    fi
+    desktop_dir_windows="$(wslpath -w "$desktop_dir")"
+    if [ "$?" != "0" ] || [ -z "$desktop_dir_windows" ]; then
+        echo "Error: Could not convert the scratch-desktop directory to a Windows path: $desktop_dir" >&2
+        exit 1
+    fi
+
+    # Start the Electron application with Windows paths.
     powershell.exe -NoProfile -ExecutionPolicy Bypass \
-        -File "$addon_dir/scripts/start.ps1" -AddonDir "$addon_dir"
+        -File "$addon_dir_windows\scripts\start.ps1" -AddonDir "$addon_dir_windows" \
+        -DesktopDir "$desktop_dir_windows"
     exit "$?"
 fi
 

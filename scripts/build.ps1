@@ -8,7 +8,9 @@
 
 param (
     [Parameter(Mandatory = $true)]
-    [string]$AddonDir
+    [string]$AddonDir,
+    [Parameter(Mandatory = $true)]
+    [string]$DesktopDir
 )
 
 $script_name = "build.ps1"
@@ -46,7 +48,7 @@ try {
     Log-Message "Build log: $log_file"
 
     # Locate the scratch-desktop repository.
-    $scratch_desktop_dir = Join-Path $addon_dir 'repos' 'scratch-desktop'
+    $scratch_desktop_dir = $DesktopDir
     if (-not (Test-Path -LiteralPath $scratch_desktop_dir -PathType Container)) {
         throw "scratch-desktop repository not found: $scratch_desktop_dir"
     }

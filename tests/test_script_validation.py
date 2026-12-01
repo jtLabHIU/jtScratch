@@ -382,6 +382,7 @@ class ScriptValidationTests(unittest.TestCase):
             commands = root / "commands"
             for directory in (editor, commands):
                 directory.mkdir(parents=True, exist_ok=True)
+            (addon / "repos/scratch-desktop").mkdir()
             (editor / "package.json").write_text("{}")
             npm = commands / "npm"
             npm.write_text(
@@ -399,12 +400,24 @@ class ScriptValidationTests(unittest.TestCase):
                 'exit "$POWERSHELL_STATUS"\n'
             )
             powershell.chmod(0o755)
+            wslpath = commands / "wslpath"
+            wslpath.write_text(
+                '#!/usr/bin/env bash\n'
+                'if [ "$2" == "$ETROBO_ADDON/jtScratch" ]; then\n'
+                '    printf "%s\\n" "$WINDOWS_ADDON"\n'
+                'else\n'
+                '    printf "%s\\n" "$WINDOWS_DESKTOP"\n'
+                'fi\n'
+            )
+            wslpath.chmod(0o755)
             environment = os.environ.copy()
             environment.update(
                 ETROBO_ADDON=str(root),
                 ETROBO_OS="win",
                 PATH=f"{commands}{os.pathsep}{environment['PATH']}",
                 FAIL_NPM="", POWERSHELL_STATUS="0", CALLS=str(root / "calls"),
+                WINDOWS_ADDON=r"\\wsl.localhost\Ubuntu\addon with spaces",
+                WINDOWS_DESKTOP=r"C:\repos with spaces\scratch-desktop",
             )
             script = str(ADDON_DIR / "scripts/build")
             help_result = subprocess.run(
@@ -432,7 +445,9 @@ class ScriptValidationTests(unittest.TestCase):
                 (root / "calls").read_text().splitlines(),
                 [
                     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                    str(addon / "scripts/build.ps1"), "-AddonDir", str(addon),
+                    environment["WINDOWS_ADDON"] + r"\scripts\build.ps1",
+                    "-AddonDir", environment["WINDOWS_ADDON"],
+                    "-DesktopDir", environment["WINDOWS_DESKTOP"],
                 ],
             )
             desktop_log = addon / "logs/build_scratch-desktop.log"
@@ -751,6 +766,134 @@ class ScriptValidationTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("only available on Windows", result.stderr)
+
+    def test_desktop_commands_convert_paths_and_report_conversion_failures(self):
+        with tempfile.TemporaryDirectory(prefix="jtScratch paths ") as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            desktop = root / "repository target" / "scratch-desktop"
+            addon.mkdir()
+            desktop.mkdir(parents=True)
+            (addon / "repos").symlink_to(desktop.parent, target_is_directory=True)
+            commands = root / "commands"
+            commands.mkdir()
+            for name, body in (
+                ("wslpath", (
+                    'if [ "$2" == "$FAIL_PATH" ]; then exit 1; fi\n'
+                    'if [ "$2" == "$ETROBO_ADDON/jtScratch" ]; then\n'
+                    '    printf "%s\\n" "$WINDOWS_ADDON"\n'
+                    'else\n'
+                    '    printf "%s\\n" "$WINDOWS_DESKTOP"\n'
+                    'fi'
+                )),
+                ("powershell.exe", 'printf "%s\\n" "$@" > "$CALLS"\nexit 7'),
+            ):
+                command = commands / name
+                command.write_text(f"#!/usr/bin/env bash\n{body}\n")
+                command.chmod(0o755)
+            calls = root / "calls"
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root), ETROBO_OS="win",
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}",
+                WINDOWS_ADDON=r"\\wsl.localhost\Ubuntu\addon with spaces",
+                WINDOWS_DESKTOP=r"C:\repository target\scratch-desktop",
+                CALLS=str(calls), FAIL_PATH="",
+            )
+            for name in ("start", "build"):
+                with self.subTest(command=name):
+                    command = ["bash", str(ADDON_DIR / "scripts" / name), "desktop"]
+                    result = subprocess.run(command, env=environment, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 7)
+                    self.assertEqual(calls.read_text().splitlines(), [
+                        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        environment["WINDOWS_ADDON"] + rf"\scripts\{name}.ps1",
+                        "-AddonDir", environment["WINDOWS_ADDON"],
+                        "-DesktopDir", environment["WINDOWS_DESKTOP"],
+                    ])
+                    calls.unlink()
+                    for path in (addon, addon / "repos/scratch-desktop"):
+                        environment["FAIL_PATH"] = str(path)
+                        result = subprocess.run(command, env=environment, capture_output=True, text=True)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Could not convert", result.stderr)
+                        self.assertFalse(calls.exists())
+                    environment["FAIL_PATH"] = ""
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_desktop_commands_resolve_wsl_repository_link_on_windows(self):
+        with tempfile.TemporaryDirectory(prefix="jtScratch paths ") as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            (addon / "scripts").mkdir(parents=True)
+            desktop = root / "repository target" / "scratch-desktop"
+            desktop.mkdir(parents=True)
+            (addon / "repos").symlink_to(desktop.parent, target_is_directory=True)
+            for name in ("start", "build"):
+                shutil.copyfile(
+                    ADDON_DIR / "scripts" / f"{name}.ps1",
+                    addon / "scripts" / f"{name}.ps1",
+                )
+            environment = os.environ.copy()
+            environment.update(ETROBO_ADDON=str(root), ETROBO_OS="win")
+            for name in ("start", "build"):
+                with self.subTest(command=name):
+                    result = subprocess.run(
+                        ["bash", str(ADDON_DIR / "scripts" / name), "desktop"],
+                        env=environment, capture_output=True, text=True, errors="replace",
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("scratch-desktop package.json not found:", result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_desktop_start_passes_paths_to_automatic_build(self):
+        with tempfile.TemporaryDirectory(prefix="jtScratch paths ") as temporary:
+            root = Path(temporary)
+            addon = root / "addon with spaces"
+            desktop = root / "desktop with spaces"
+            (addon / "scripts").mkdir(parents=True)
+            desktop.mkdir()
+            (desktop / "package.json").write_text("{}")
+            shutil.copyfile(ADDON_DIR / "scripts/start.ps1", addon / "scripts/start.ps1")
+            (addon / "scripts/build.ps1").write_text(
+                "param([string]$AddonDir, [string]$DesktopDir)\n"
+                "@($AddonDir, $DesktopDir) | Set-Content -LiteralPath $env:JTS_TEST_CAPTURE -Encoding UTF8\n"
+                "exit 7\n"
+            )
+            def windows_path(path):
+                return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+
+            environment = os.environ.copy()
+            environment.update(
+                JTS_TEST_ADDON=windows_path(addon),
+                JTS_TEST_DESKTOP=windows_path(desktop),
+                JTS_TEST_CAPTURE=windows_path(root / "capture"),
+            )
+            environment["WSLENV"] = ":".join(filter(None, [
+                environment.get("WSLENV"), "JTS_TEST_ADDON", "JTS_TEST_DESKTOP", "JTS_TEST_CAPTURE",
+            ]))
+            command = (
+                "function Get-Command { param($Name) "
+                "if ($Name -eq 'npm.exe') { return @{ Source = 'mock npm.exe' } } }; "
+                "& (Join-Path $env:JTS_TEST_ADDON 'scripts/start.ps1') "
+                "-AddonDir $env:JTS_TEST_ADDON -DesktopDir $env:JTS_TEST_DESKTOP"
+            )
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                env=environment, capture_output=True, text=True, errors="replace",
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("scratch-desktop build failed", result.stderr)
+            self.assertEqual(
+                (root / "capture").read_text(encoding="utf-8-sig").splitlines(),
+                [environment["JTS_TEST_ADDON"], environment["JTS_TEST_DESKTOP"]],
+            )
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),
