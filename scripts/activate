@@ -91,7 +91,7 @@ nvmrc_file="$scratch_editor_dir/.nvmrc"
 # Check all repositories before an automatic no-clone installation.
 unset repositories_missing
 if [ -n "$no_clone" ]; then
-    for repository in scratch-editor scratch-desktop s3h; do
+    for repository in scratch-editor scratch-desktop; do
         repo_dir="$addon_dir/repos/$repository"
         if [ ! -d "$repo_dir" ] || { [ ! -d "$repo_dir/.git" ] && [ ! -f "$repo_dir/.git" ]; }; then
             repositories_missing="missing"

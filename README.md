@@ -9,8 +9,10 @@ addon exposes that directory at `repos` through a symbolic link, so the
 filesystem containing the addon must support symbolic links (for example,
 NTFS).
 
-The installer clones `scratch-editor`, `scratch-desktop`, and then `s3h` when
-their directories do not already exist. Existing Git repositories are reused
+The installer clones `scratch-editor` and then `scratch-desktop` when
+their directories do not already exist. Installation of `s3h` and its
+dependencies is deferred, even when an existing checkout is present; activation
+does not require it. Existing Git repositories are reused
 without cloning, and `npm install` is run in each case. On Windows this uses
 Windows npm after installing Windows Node.js; the repository location must be
 on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
@@ -25,7 +27,7 @@ the installer enables the i386 architecture and installs `wine64`, `wine32:i386`
 installer tooling during cross-builds. In WSL, it also installs nvm-windows
 through winget and activates the Node.js version from `.nvmrc` for Windows-side
 debugging. Logs are written separately to `logs/install_scratch-editor.log`,
-`logs/install_scratch-desktop.log`, `logs/install_s3h.log`, and `logs/windows-node.log`.
+`logs/install_scratch-desktop.log`, and `logs/windows-node.log`.
 
 `jtScratch install --no-clone` prepares available tools and existing
 repositories without cloning missing ones. If repositories or `.nvmrc` are

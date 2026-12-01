@@ -137,15 +137,16 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(calls.read_text(), before)
 
             (editor / ".nvmrc").write_text("20\n")
-            for name in ("scratch-desktop", "s3h"):
-                subprocess.run(["git", "init", "-q", str(target / name)], check=True)
+            subprocess.run(["git", "init", "-q", str(target / "scratch-desktop")], check=True)
             result = subprocess.run(
                 ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone"],
                 env=environment, capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("nvm install 20", calls.read_text())
-            self.assertEqual(calls.read_text().count("npm install"), 3)
+            self.assertEqual(calls.read_text().count("npm install"), 2)
+            self.assertFalse((addon / "logs/install_s3h.log").exists())
+            (target / "s3h").mkdir()
             self.assertIn("Installing packages required", (addon / "logs/install_scratch-desktop.log").read_text())
             (addon / "repos").unlink()
             result = subprocess.run(
@@ -154,6 +155,8 @@ class ScriptValidationTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((addon / "repos").resolve(), target)
+            self.assertEqual(calls.read_text().count("npm install"), 4)
+            self.assertFalse((addon / "logs/install_s3h.log").exists())
 
     def test_addonman_starts_shell_when_repositories_are_missing(self):
         manager = ADDON_DIR.parent / "scripts/addonman"
@@ -314,7 +317,6 @@ class ScriptValidationTests(unittest.TestCase):
                 [
                     "https://github.com/jtLabHIU/scratch-editor.git",
                     "https://github.com/jtLabHIU/scratch-desktop.git",
-                    "https://github.com/jtLabHIU/s3h.git",
                 ],
             )
 
@@ -336,6 +338,7 @@ class ScriptValidationTests(unittest.TestCase):
                 ["https://github.com/jtLabHIU/scratch-desktop.git"],
             )
             self.assertTrue((existing / "scratch-desktop/.git").is_dir())
+            self.assertFalse((root / "repos/s3h").exists())
             self.assertNotIn("ACTION REQUIRED", result.stderr)
 
     def test_windows_activation_passes_no_clone_to_installer(self):
@@ -373,6 +376,42 @@ class ScriptValidationTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual((root / "calls").read_text(), "--no-clone")
+
+    def test_managed_activation_does_not_require_s3h(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            for name in ("scratch-editor", "scratch-desktop"):
+                subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
+            (addon / "repos/scratch-editor/.nvmrc").write_text("20\n")
+            scripts = addon / "scripts"
+            scripts.mkdir()
+            installer = scripts / "install"
+            installer.write_text('#!/bin/sh\necho unexpected-install >&2\nexit 1\n')
+            installer.chmod(0o755)
+            nvm = root / "nvm"
+            nvm.mkdir()
+            (nvm / "nvm.sh").write_text("nvm() { return 0; }\n")
+            commands = root / "commands"
+            commands.mkdir()
+            shell = commands / "bash"
+            shell.write_text('#!/bin/sh\nprintf "%s" "$ETROBO_ADDON_JTSCRATCH_ACTIVATION" > "$CAPTURE"\n')
+            shell.chmod(0o755)
+            (commands / "git").symlink_to(shutil.which("git", path=os.defpath))
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root), ETROBO_OS="linux",
+                ETROBO_ADDON_ACTIVATION_SOURCE="workspace",
+                NVM_DIR=str(nvm), CAPTURE=str(root / "capture"),
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}",
+            )
+            result = subprocess.run(
+                ["/bin/bash", str(ADDON_DIR / "scripts/activate")],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "capture").read_text(), "activated")
+            self.assertNotIn("unexpected-install", result.stderr)
 
 
 

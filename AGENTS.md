@@ -21,7 +21,7 @@
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
 
-内部スクリプトは、外部リポジトリを次の固定パスから参照します。これらの実際のクローン先は `repos/` のリンク先であり、ユーザーが手作業で配置するのではなく、通常は `jtScratch install` が準備します。
+内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。`s3h` は対応を保留しており、現在はインストールしません。
 
 - `repos/scratch-editor`: https://github.com/jtLabHIU/scratch-editor.git
 - `repos/scratch-desktop`: https://github.com/jtLabHIU/scratch-desktop.git
@@ -110,7 +110,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 
 ## インストール仕様
 
-- リポジトリ取得順は `scratch-editor`、`scratch-desktop`、`s3h` です。
+- リポジトリ取得順は `scratch-editor`、`scratch-desktop` です。`s3h` の取得・依存関係の準備は保留し、既存の `s3h` があっても処理しません。有効化時も `s3h` を必須としません。分析は `tests/s3h_migration_issue.md` を参照してください。
 - `scripts/install` が実際のクローン先を準備し、`repos/` のシンボリックリンクを作成します。リンクを配置するファイルシステムはNTFSなどシンボリックリンクをサポートする必要があることをユーザーに案内します。
 - `--no-clone` なしの `jtScratch install` は、不足しているリポジトリをクローンします。`--no-clone` を指定した場合は、不足しているリポジトリをクローンしません。
 - `--no-clone` を指定し、クローン先が指定されておらず `repos` のリンクが既にある場合は、そのリンク先を利用します。クローン先の指定が既存のリンク先と異なる場合はエラーとし、既存のリンク先は変更しません。

@@ -149,6 +149,9 @@ class WindowsCommandsTests(unittest.TestCase):
             if name == "scratch-desktop":
                 shutil.rmtree(repository / "node_modules")
             subprocess.run(["git", "init", "-q", str(repository)], check=True)
+        s3h_bin = self.desktop.parent / "s3h/node_modules/.bin"
+        s3h_bin.mkdir(parents=True)
+        (s3h_bin / "rimraf").touch()
         (self.desktop.parent / "scratch-editor/.nvmrc").write_text("20\n")
         nvm = self.root / "nvm"
         nvm.mkdir()
@@ -163,7 +166,7 @@ class WindowsCommandsTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(len(calls), 3)
         self.assertIn("setup-windows-node.ps1", calls[0])
         self.assertTrue(all(line.endswith("-Action install") for line in calls[1:]))
         self.assertNotIn("linux-npm", "\n".join(calls))

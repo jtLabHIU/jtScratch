@@ -311,7 +311,7 @@ fi
 # Install the repositories in the specified order.
 install_repository "scratch-editor" "https://github.com/jtLabHIU/scratch-editor.git"
 install_repository "scratch-desktop" "https://github.com/jtLabHIU/scratch-desktop.git"
-install_repository "s3h" "https://github.com/jtLabHIU/s3h.git"
+# install_repository "s3h" "https://github.com/jtLabHIU/s3h.git"
 
 # Set up Windows Node.js after the Linux installation.
 if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
@@ -357,7 +357,7 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
         exit 1
     fi
     . "$addon_dir/scripts/windows-npm.sh"
-    for name in scratch-editor scratch-desktop s3h; do
+    for name in scratch-editor scratch-desktop; do
         repo_dir="$jt_scratch_repos/$name"
         if [ ! -d "$repo_dir" ]; then
             continue
