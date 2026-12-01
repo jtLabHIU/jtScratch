@@ -449,6 +449,85 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(f"Could not write log file: {log_path}", result.stderr)
 
+    def test_start_builds_missing_outputs_before_launch(self):
+        outputs = (
+            "task-herder/dist/task-herder.js",
+            "task-herder/dist/task-herder.umd.cjs",
+            "task-herder/dist/index.d.ts",
+            "scratch-storage/dist/node/scratch-storage.js",
+            "scratch-storage/dist/web/scratch-storage.js",
+            "scratch-storage/dist/types/index.d.ts",
+            "scratch-svg-renderer/dist/node/scratch-svg-renderer.js",
+            "scratch-paint/dist/web/scratch-paint.js",
+            "scratch-render/dist/node/scratch-render.js",
+            "scratch-vm/dist/node/scratch-vm.js",
+            "scratch-gui/dist/scratch-gui.js",
+            "scratch-gui/dist/scratch-gui-standalone.js",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            editor = addon / "repos/scratch-editor"
+            editor.mkdir(parents=True)
+            (editor / "package.json").write_text("{}")
+            scripts = addon / "scripts"
+            scripts.mkdir()
+            build = scripts / "build"
+            build.write_text(
+                '#!/usr/bin/env bash\n'
+                'echo build >> "$CALLS"\n'
+                'if [ "$BUILD_RESULT" = fail ]; then exit 1; fi\n'
+                'if [ "$BUILD_RESULT" = incomplete ]; then exit 0; fi\n'
+                'while IFS= read -r output; do\n'
+                '    mkdir -p "$(dirname "$output")"\n'
+                '    touch "$output"\n'
+                'done < "$OUTPUTS"\n'
+            )
+            build.chmod(0o755)
+            commands = root / "commands"
+            commands.mkdir()
+            npm = commands / "npm"
+            npm.write_text('#!/usr/bin/env bash\nprintf "npm %s %s\\n" "$*" "$PWD" >> "$CALLS"\n')
+            npm.chmod(0o755)
+            output_paths = [editor / "packages" / output for output in outputs]
+            output_list = root / "outputs"
+            output_list.write_text("\n".join(map(str, output_paths)) + "\n")
+            calls = root / "calls"
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root),
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}",
+                CALLS=str(calls),
+                OUTPUTS=str(output_list),
+                BUILD_RESULT="",
+            )
+            command = ["bash", str(ADDON_DIR / "scripts/start")]
+
+            result = subprocess.run(command, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["build", f"npm start {editor}"])
+
+            calls.write_text("")
+            result = subprocess.run(command, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), [f"npm start {editor}"])
+
+            output_paths[5].unlink()
+            calls.write_text("")
+            result = subprocess.run(command, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["build", f"npm start {editor}"])
+
+            output_paths[5].unlink()
+            for build_result in ("fail", "incomplete"):
+                with self.subTest(build_result=build_result):
+                    calls.write_text("")
+                    environment["BUILD_RESULT"] = build_result
+                    result = subprocess.run(command, env=environment, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(calls.read_text().splitlines(), ["build"])
+                    self.assertIn("scratch-editor build", result.stderr)
+
     def test_unknown_subcommand_reports_error_on_stderr(self):
         environment = os.environ.copy()
         environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
@@ -596,6 +675,102 @@ class ScriptValidationTests(unittest.TestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_start_desktop_requires_etrobo_os(self):
+        environment = os.environ.copy()
+        environment.pop("ETROBO_OS", None)
+        environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
+        result = subprocess.run(
+            ["bash", str(ADDON_DIR / "scripts/start"), "desktop"],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("etrobo environment not detected", result.stderr)
+
+    def test_start_desktop_rejects_non_windows_os(self):
+        environment = os.environ.copy()
+        environment["ETROBO_OS"] = "linux"
+        environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
+        result = subprocess.run(
+            ["bash", str(ADDON_DIR / "scripts/start"), "desktop"],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("only available on Windows", result.stderr)
+
+    def test_build_desktop_requires_etrobo_os(self):
+        environment = os.environ.copy()
+        environment.pop("ETROBO_OS", None)
+        environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
+        result = subprocess.run(
+            ["bash", str(ADDON_DIR / "scripts/build"), "desktop"],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("etrobo environment not detected", result.stderr)
+
+    def test_build_desktop_rejects_non_windows_os(self):
+        environment = os.environ.copy()
+        environment["ETROBO_OS"] = "linux"
+        environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
+        result = subprocess.run(
+            ["bash", str(ADDON_DIR / "scripts/build"), "desktop"],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("only available on Windows", result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe"),
+        "Windows PowerShell is required",
+    )
+    def test_powershell_start_script_syntax_valid(self):
+        script = str(ADDON_DIR / "scripts/start.ps1")
+        environment = os.environ.copy()
+        environment["TEST_SCRIPT"] = script
+        command = (
+            "$tokens = $null; $errors = $null; "
+            "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
+            "$env:TEST_SCRIPT, [ref]$tokens, [ref]$errors); "
+            "exit ($errors.Count -gt 0 ? 1 : 0)"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", command],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, f"PowerShell syntax error: {result.stderr}")
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe"),
+        "Windows PowerShell is required",
+    )
+    def test_powershell_build_script_syntax_valid(self):
+        script = str(ADDON_DIR / "scripts/build.ps1")
+        environment = os.environ.copy()
+        environment["TEST_SCRIPT"] = script
+        command = (
+            "$tokens = $null; $errors = $null; "
+            "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
+            "$env:TEST_SCRIPT, [ref]$tokens, [ref]$errors); "
+            "exit ($errors.Count -gt 0 ? 1 : 0)"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", command],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, f"PowerShell syntax error: {result.stderr}")
 
 
 if __name__ == "__main__":

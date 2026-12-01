@@ -47,13 +47,24 @@ The lowercase command `jtscratch` is also available as an alias for
 Run `jtScratch build` from the activated shell to build `scratch-editor` with
 `npm run build`.
 
-Run `jtScratch build desktop` to build an unsigned Windows NSIS x64 package
-of `scratch-desktop`. The package is written to `scratch-desktop/dist`.
-Build output is saved to `logs/build_scratch-editor.log` or
-`logs/build_scratch-desktop.log`, respectively, and replaced on each build.
+Run `jtScratch build desktop` from an activated Windows shell or terminal to
+build an unsigned Windows NSIS x64 package of `scratch-desktop`. The package
+is written to `scratch-desktop/dist`. The build runs on Windows with Windows
+Node.js; it does not use Wine. Build output is saved to `logs/build_scratch-desktop.log`
+and replaced on each build.
 
 Run `jtScratch start` from the activated shell to start `scratch-editor` with
-`npm start`.
+`npm start`. If representative workspace build outputs are missing, it first
+runs `jtScratch build`; a failed or incomplete build prevents the server from
+starting. The build generates or replaces files in the editor checkout and
+overwrites `logs/build_scratch-editor.log`. This check does not detect stale
+outputs after source changes; run `jtScratch build` explicitly when needed.
+
+Run `jtScratch start desktop` from an activated Windows shell or terminal to
+start the `scratch-desktop` Electron application. If build outputs are missing,
+it first runs `jtScratch build desktop`; a failed build prevents the application
+from starting. The Electron application runs in a native Windows process with
+Windows Node.js.
 
 ## Memory requirements
 

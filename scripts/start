@@ -14,11 +14,30 @@ ver=`git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/start`
 
 # Show usage or version information without starting the editor.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch start"
+    echo "usage: jtScratch start [desktop]"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
+fi
+
+# Forward desktop startup to PowerShell when running on Windows.
+if [ "$1" == "desktop" ]; then
+    if [ -z "$ETROBO_OS" ]; then
+        echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
+        exit 1
+    fi
+    if [ "$ETROBO_OS" != "win" ] && [ "$ETROBO_OS" != "osx" ]; then
+        echo "Error: desktop start is only available on Windows." >&2
+        exit 1
+    fi
+
+    # Call the Windows PowerShell script to start the Electron application.
+    # Pass the addon directory to PowerShell via ETROBO_ADDON environment variable.
+    export ETROBO_ADDON="$addon_dir/.."
+    powershell.exe -NoProfile -ExecutionPolicy Bypass \
+        -File "$addon_dir/scripts/start.ps1"
+    exit "$?"
 fi
 
 # Locate the scratch-editor repository and verify that it is installed.
@@ -33,6 +52,47 @@ fi
 if [ "$(command -v npm)" == "" ]; then
     echo "Error: npm is not available. Run 'jtScratch activate' first." >&2
     exit 1
+fi
+
+# Check representative outputs from the editor's workspace builds.
+build_outputs=(
+    "packages/task-herder/dist/task-herder.js"
+    "packages/task-herder/dist/task-herder.umd.cjs"
+    "packages/task-herder/dist/index.d.ts"
+    "packages/scratch-storage/dist/node/scratch-storage.js"
+    "packages/scratch-storage/dist/web/scratch-storage.js"
+    "packages/scratch-storage/dist/types/index.d.ts"
+    "packages/scratch-svg-renderer/dist/node/scratch-svg-renderer.js"
+    "packages/scratch-paint/dist/web/scratch-paint.js"
+    "packages/scratch-render/dist/node/scratch-render.js"
+    "packages/scratch-vm/dist/node/scratch-vm.js"
+    "packages/scratch-gui/dist/scratch-gui.js"
+    "packages/scratch-gui/dist/scratch-gui-standalone.js"
+)
+missing_build_output() {
+    local output
+    for output in "${build_outputs[@]}"; do
+        if [ ! -f "$scratch_editor_dir/$output" ]; then
+            echo "$output"
+            return 0
+        fi
+    done
+    return 1
+}
+
+missing_output="$(missing_build_output)"
+if [ -n "$missing_output" ]; then
+    echo "scratch-editor build output is missing ($missing_output). Building before starting..."
+    "$addon_dir/scripts/build"
+    if [ "$?" != "0" ]; then
+        echo "Error: scratch-editor build failed; the development server was not started." >&2
+        exit 1
+    fi
+    missing_output="$(missing_build_output)"
+    if [ -n "$missing_output" ]; then
+        echo "Error: scratch-editor build output is still missing after building: $missing_output" >&2
+        exit 1
+    fi
 fi
 
 # Enter the editor repository before invoking its start script.

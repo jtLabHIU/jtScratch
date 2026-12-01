@@ -50,11 +50,14 @@ jtScratch activate
 # scratch-editorをビルド
 jtScratch build
 
-# Windows版scratch-desktopをビルド
+# Windows版scratch-desktopをビルド（Windowsシェルから実行）
 jtScratch build desktop
 
 # scratch-editorを起動
 jtScratch start
+
+# Windows版scratch-desktopを起動（Windowsシェルから実行）
+jtScratch start desktop
 
 # 環境の無効化
 jtScratch activate deactivate
@@ -125,8 +128,10 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 ## ビルド仕様
 
 - `jtScratch build` は `repos/scratch-editor` で `npm run build` を実行します。
-- `jtScratch start` は `repos/scratch-editor` で `npm start` を実行し、開発サーバーを起動します。
-- `jtScratch build desktop` は `repos/scratch-desktop` でクリーン、メディア取得、コンパイルを行い、Windows向けのNSIS x64パッケージを公開せずにビルドします。
+- `jtScratch start` は主要なワークスペースのビルド成果物が不足している場合、先に `jtScratch build` を実行します。ビルドが失敗または成果物が不足したままの場合は起動せず、準備できた場合は `repos/scratch-editor` で `npm start` を実行します。成果物の古さは検出しません。
+- `jtScratch build desktop` は Windows の PowerShell スクリプト `scripts/build.ps1` を実行し、`repos/scratch-desktop` でクリーン、メディア取得、コンパイルを行い、Windows向けのNSIS x64パッケージを公開せずにビルドします。ビルドは Windows の Node.js で実行され、Wine を使用しません。
+- `jtScratch start desktop` は Windows の PowerShell スクリプト `scripts/start.ps1` を実行し、`repos/scratch-desktop` の Electron アプリケーションを起動します。ビルド成果物が不足している場合は先に `jtScratch build desktop` を実行します。
+- Bash スクリプト `scripts/start` と `scripts/build` が `desktop` サブコマンドを受け取った場合、`$ETROBO_OS` を確認して Windows/OSX 環境であることを検証してから、PowerShell スクリプトに処理を委譲します。
 - ビルドログはリポジトリごとに `logs/build_<repository-name>.log` へ保存し、ビルドのたびに同じファイルを上書きします。
 - `s3h` のビルドは今後の課題とし、現時点では実行しません。
 
