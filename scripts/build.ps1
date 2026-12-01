@@ -58,8 +58,10 @@ try {
         throw "scratch-desktop package.json not found: $package_json"
     }
 
-    # Require npm to be available.
-    $npmCommand = Get-Command 'npm.exe' -ErrorAction SilentlyContinue
+    # Refresh the Windows PATH and locate the npm command.
+    . (Join-Path $PSScriptRoot 'windows-environment.ps1')
+    Update-EnvironmentFromRegistry
+    $npmCommand = Get-Command 'npm.cmd' -CommandType Application -ErrorAction SilentlyContinue
     if ($null -eq $npmCommand) {
         throw 'npm is not available. Ensure Node.js is installed and in PATH.'
     }
@@ -90,7 +92,7 @@ try {
     try {
         # Remove generated files from a previous desktop build.
         Log-Message "Running 'npm run clean'..."
-        $output = & npm run clean 2>&1
+        $output = & $npmCommand.Source run clean 2>&1
         $output | Tee-Object -FilePath $log_file -Append | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "scratch-desktop clean failed (exit code $LASTEXITCODE). See $log_file"
@@ -98,7 +100,7 @@ try {
 
         # Fetch the media library needed by the desktop application.
         Log-Message "Running 'npm run fetch'..."
-        $output = & npm run fetch 2>&1
+        $output = & $npmCommand.Source run fetch 2>&1
         $output | Tee-Object -FilePath $log_file -Append | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "scratch-desktop media library fetch failed (exit code $LASTEXITCODE). See $log_file"
@@ -106,7 +108,7 @@ try {
 
         # Compile the desktop application before packaging it.
         Log-Message "Running 'npm run compile'..."
-        $output = & npm run compile 2>&1
+        $output = & $npmCommand.Source run compile 2>&1
         $output | Tee-Object -FilePath $log_file -Append | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "scratch-desktop compile failed (exit code $LASTEXITCODE). See $log_file"

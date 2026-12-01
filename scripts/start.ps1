@@ -40,8 +40,10 @@ try {
         throw "scratch-desktop package.json not found: $package_json"
     }
 
-    # Require npm to be available.
-    $npmCommand = Get-Command 'npm.exe' -ErrorAction SilentlyContinue
+    # Refresh the Windows PATH and locate the npm command.
+    . (Join-Path $PSScriptRoot 'windows-environment.ps1')
+    Update-EnvironmentFromRegistry
+    $npmCommand = Get-Command 'npm.cmd' -CommandType Application -ErrorAction SilentlyContinue
     if ($null -eq $npmCommand) {
         throw 'npm is not available. Ensure Node.js is installed and in PATH.'
     }
@@ -96,7 +98,7 @@ try {
     try {
         # Start the scratch-desktop application.
         Write-Output "Starting Scratch Desktop..."
-        & npm start
+        & $npmCommand.Source start
         if ($LASTEXITCODE -ne 0) {
             throw "scratch-desktop start failed (exit code $LASTEXITCODE)."
         }

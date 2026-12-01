@@ -20,26 +20,6 @@ $script_name = "setup-windows-node.ps1"
 # Stop on PowerShell errors so the catch block can report setup failures.
 $ErrorActionPreference = 'Stop'
 
-# Refresh this process's environment variables from the Windows registry.
-function Update-EnvironmentFromRegistry {
-    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $pathEntries = @($machinePath, $userPath)
-
-    foreach ($name in @('NVM_HOME', 'NVM_SYMLINK')) {
-        $value = [Environment]::GetEnvironmentVariable($name, 'User')
-        if ([string]::IsNullOrWhiteSpace($value)) {
-            $value = [Environment]::GetEnvironmentVariable($name, 'Machine')
-        }
-        if (-not [string]::IsNullOrWhiteSpace($value)) {
-            [Environment]::SetEnvironmentVariable($name, $value, 'Process')
-            $pathEntries += $value
-        }
-    }
-
-    $env:Path = ($pathEntries | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique) -join ';'
-}
-
 # Locate nvm.exe using NVM_HOME first, then the current process PATH.
 function Find-NvmExecutable {
     if (-not [string]::IsNullOrWhiteSpace($env:NVM_HOME)) {
@@ -58,6 +38,9 @@ function Find-NvmExecutable {
 }
 
 try {
+    # Load the shared Windows environment refresh helper.
+    . (Join-Path $PSScriptRoot 'windows-environment.ps1')
+
     # Normalize and validate the requested Node.js version.
     $NodeVersion = $NodeVersion.Trim()
     if ([string]::IsNullOrWhiteSpace($NodeVersion)) {

@@ -861,6 +861,9 @@ class ScriptValidationTests(unittest.TestCase):
             desktop.mkdir()
             (desktop / "package.json").write_text("{}")
             shutil.copyfile(ADDON_DIR / "scripts/start.ps1", addon / "scripts/start.ps1")
+            shutil.copyfile(
+                ADDON_DIR / "scripts/windows-environment.ps1", addon / "scripts/windows-environment.ps1",
+            )
             (addon / "scripts/build.ps1").write_text(
                 "param([string]$AddonDir, [string]$DesktopDir)\n"
                 "@($AddonDir, $DesktopDir) | Set-Content -LiteralPath $env:JTS_TEST_CAPTURE -Encoding UTF8\n"
@@ -879,8 +882,8 @@ class ScriptValidationTests(unittest.TestCase):
                 environment.get("WSLENV"), "JTS_TEST_ADDON", "JTS_TEST_DESKTOP", "JTS_TEST_CAPTURE",
             ]))
             command = (
-                "function Get-Command { param($Name) "
-                "if ($Name -eq 'npm.exe') { return @{ Source = 'mock npm.exe' } } }; "
+                "function Get-Command { param($Name, $CommandType) "
+                "if ($Name -eq 'npm.cmd') { return @{ Source = 'mock npm.cmd' } } }; "
                 "& (Join-Path $env:JTS_TEST_ADDON 'scripts/start.ps1') "
                 "-AddonDir $env:JTS_TEST_ADDON -DesktopDir $env:JTS_TEST_DESKTOP"
             )
@@ -894,6 +897,107 @@ class ScriptValidationTests(unittest.TestCase):
                 (root / "capture").read_text(encoding="utf-8-sig").splitlines(),
                 [environment["JTS_TEST_ADDON"], environment["JTS_TEST_DESKTOP"]],
             )
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_environment_refresh_preserves_path_and_adds_registered_nvm(self):
+        helper = subprocess.check_output(
+            ["wslpath", "-w", str(ADDON_DIR / "scripts/windows-environment.ps1")], text=True,
+        ).strip()
+        environment = os.environ.copy()
+        environment["JTS_TEST_HELPER"] = helper
+        environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_HELPER"]))
+        command = (
+            "$env:Path = 'C:\\jtScratch-test-missing'; "
+            "$env:NVM_HOME = ''; $env:NVM_SYMLINK = ''; "
+            ". $env:JTS_TEST_HELPER; Update-EnvironmentFromRegistry; "
+            "if (($env:Path -split ';') -notcontains 'C:\\jtScratch-test-missing') { exit 1 }; "
+            "foreach ($scope in @('Machine', 'User')) { "
+            "$path = [Environment]::GetEnvironmentVariable('Path', $scope); "
+            "foreach ($entry in ($path -split ';')) { "
+            "if ($entry -and ($env:Path -split ';') -notcontains $entry) { exit 1 } } }; "
+            "foreach ($name in @('NVM_HOME', 'NVM_SYMLINK')) { "
+            "$expected = [Environment]::GetEnvironmentVariable($name, 'User'); "
+            "if (-not $expected) { $expected = [Environment]::GetEnvironmentVariable($name, 'Machine') }; "
+            "if ($expected -and ([Environment]::GetEnvironmentVariable($name, 'Process') -ne $expected "
+            "-or ($env:Path -split ';') -notcontains $expected)) { exit 1 } }; "
+            "if ($env:NVM_SYMLINK -and "
+            "(Test-Path -LiteralPath (Join-Path $env:NVM_SYMLINK 'npm.cmd') -PathType Leaf) "
+            "-and -not (Get-Command 'npm.cmd' -CommandType Application -ErrorAction SilentlyContinue)) "
+            "{ exit 1 }"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+            env=environment, capture_output=True, text=True, errors="replace",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_desktop_scripts_invoke_discovered_npm_cmd(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command",
+             "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Write($env:TEMP)"],
+            text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch npm ", dir=temporary_parent) as temporary:
+            root = Path(temporary)
+            addon = root / "addon"
+            desktop = root / "desktop"
+            (addon / "scripts").mkdir(parents=True)
+            for directory in (desktop / "main", desktop / "src"):
+                directory.mkdir(parents=True)
+            (desktop / "package.json").write_text("{}")
+            npm = root / "npm.cmd"
+            npm.write_bytes(b"@echo off\r\necho mock npm %*\r\nexit /b 7\r\n")
+            for name in ("start.ps1", "build.ps1", "windows-environment.ps1"):
+                shutil.copyfile(ADDON_DIR / "scripts" / name, addon / "scripts" / name)
+
+            def windows_path(path):
+                return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+
+            environment = os.environ.copy()
+            environment.update(
+                JTS_TEST_ADDON=windows_path(addon), JTS_TEST_DESKTOP=windows_path(desktop),
+                JTS_TEST_NPM=windows_path(npm),
+            )
+            environment["WSLENV"] = ":".join(filter(None, [
+                environment.get("WSLENV"), "JTS_TEST_ADDON", "JTS_TEST_DESKTOP", "JTS_TEST_NPM",
+            ]))
+            for name, expected in (("start", "start"), ("build", "run clean")):
+                with self.subTest(command=name):
+                    command = (
+                        "function Get-Command { param($Name, $CommandType) "
+                        "if ($Name -eq 'npm.cmd' -and $CommandType -eq 'Application') "
+                        "{ return @{ Source = $env:JTS_TEST_NPM } } }; "
+                        f"& (Join-Path $env:JTS_TEST_ADDON 'scripts/{name}.ps1') "
+                        "-AddonDir $env:JTS_TEST_ADDON -DesktopDir $env:JTS_TEST_DESKTOP"
+                    )
+                    result = subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                        env=environment, capture_output=True, text=True, errors="replace",
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f"mock npm {expected}", result.stdout, result.stderr)
+                    self.assertIn("exit code 7", result.stderr)
+
+                    command = (
+                        "function Get-Command { param($Name, $CommandType) }; "
+                        f"& (Join-Path $env:JTS_TEST_ADDON 'scripts/{name}.ps1') "
+                        "-AddonDir $env:JTS_TEST_ADDON -DesktopDir $env:JTS_TEST_DESKTOP"
+                    )
+                    result = subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                        env=environment, capture_output=True, text=True, errors="replace",
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("npm is not available", result.stderr)
+                    self.assertNotIn("mock npm", result.stdout)
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

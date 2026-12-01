@@ -64,7 +64,8 @@ Run `jtScratch start desktop` from an activated Windows shell or terminal to
 start the `scratch-desktop` Electron application. If build outputs are missing,
 it first runs `jtScratch build desktop`; a failed build prevents the application
 from starting. The Electron application runs in a native Windows process with
-Windows Node.js.
+Windows Node.js. Desktop build and start refresh their Windows PATH from the
+registry, including the nvm-windows directories, before locating npm.
 
 ## Memory requirements
 
