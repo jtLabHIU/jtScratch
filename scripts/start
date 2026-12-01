@@ -33,10 +33,9 @@ if [ "$1" == "desktop" ]; then
     fi
 
     # Call the Windows PowerShell script to start the Electron application.
-    # Pass the addon directory to PowerShell via ETROBO_ADDON_JTSCRATCH environment variable.
-    export ETROBO_ADDON_JTSCRATCH="$addon_dir"
+    # Pass the addon directory to PowerShell as a script parameter.
     powershell.exe -NoProfile -ExecutionPolicy Bypass \
-        -File "$addon_dir/scripts/start.ps1"
+        -File "$addon_dir/scripts/start.ps1" -AddonDir "$addon_dir"
     exit "$?"
 fi
 

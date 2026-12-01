@@ -6,20 +6,23 @@
 # https://opensource.org/licenses/mit-license.php
 #
 
-$addon_name = "jtScratch"
+param (
+    [Parameter(Mandatory = $true)]
+    [string]$AddonDir
+)
+
 $script_name = "build.ps1"
 
 # Stop on PowerShell errors so the catch block can report failures.
 $ErrorActionPreference = 'Stop'
 
 try {
-    # Retrieve the addon directory from environment.
-    # ETROBO_ADDON_JTSCRATCH is set by the Bash launcher to the full jtScratch addon path.
-    if ([string]::IsNullOrWhiteSpace($env:ETROBO_ADDON_JTSCRATCH)) {
-        throw 'ETROBO_ADDON_JTSCRATCH environment variable is not set.'
+    # Retrieve the addon directory from the parameter.
+    if ([string]::IsNullOrWhiteSpace($AddonDir)) {
+        throw 'AddonDir parameter is required.'
     }
     
-    $addon_dir = $env:ETROBO_ADDON_JTSCRATCH
+    $addon_dir = $AddonDir
     if (-not (Test-Path -LiteralPath $addon_dir -PathType Container)) {
         throw "Addon directory not found: $addon_dir"
     }
