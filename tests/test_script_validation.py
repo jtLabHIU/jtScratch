@@ -15,7 +15,7 @@ class ScriptValidationTests(unittest.TestCase):
         manager = ADDON_DIR.parent / "scripts/addonman"
         if not manager.is_file():
             self.skipTest("addonman is not available")
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(prefix="jtScratch tests ") as temporary:
             root = Path(temporary)
             scripts = root / "jtScratch/scripts"
             scripts.mkdir(parents=True)
@@ -27,22 +27,30 @@ class ScriptValidationTests(unittest.TestCase):
             launcher.chmod(0o755)
             commands = root / "commands"
             commands.mkdir()
-            terminal = commands / "x-terminal-emulator"
-            terminal.write_text('#!/usr/bin/env bash\nexec bash -c "$4"\n')
-            terminal.chmod(0o755)
+            for name, body in (
+                ("x-terminal-emulator", 'exec bash -c "$4"'),
+                ("powershell.exe", 'printf "Ubuntu\\n"'),
+                ("wt.exe", 'exec bash -c "$9"'),
+            ):
+                command = commands / name
+                command.write_text(f"#!/usr/bin/env bash\n{body}\n")
+                command.chmod(0o755)
             environment = os.environ.copy()
             environment.update(
                 ETROBO_ADDON=str(root), CALLS=str(root / "calls"),
-                ETROBO_OS="linux", PATH=f"{commands}{os.pathsep}{environment['PATH']}",
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}",
             )
-            for mode in ("shell", "terminal"):
-                with self.subTest(mode=mode):
-                    result = subprocess.run(
-                        ["bash", str(manager), "open", "jtScratch", mode],
-                        env=environment, capture_output=True, text=True,
-                    )
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual((root / "calls").read_text(), "addonman activate")
+            for os_name in ("linux", "win"):
+                environment["ETROBO_OS"] = os_name
+                for mode in ("shell", "terminal"):
+                    with self.subTest(os=os_name, mode=mode):
+                        (root / "calls").unlink(missing_ok=True)
+                        result = subprocess.run(
+                            ["bash", str(manager), "open", "jtScratch", mode],
+                            env=environment, capture_output=True, text=True,
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual((root / "calls").read_text(), "addonman activate")
 
     def test_no_clone_installs_tools_and_reports_incomplete_setup_once(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -366,17 +374,15 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual((root / "calls").read_text(), "--no-clone")
 
-    def test_build_logs_are_separate_and_include_failures(self):
+    def test_build_logs_are_separate_and_editor_includes_failures(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             addon = root / "jtScratch"
             editor = addon / "repos/scratch-editor"
-            desktop = addon / "repos/scratch-desktop"
             commands = root / "commands"
-            for directory in (editor, desktop, commands, desktop / "node_modules/.bin"):
+            for directory in (editor, commands):
                 directory.mkdir(parents=True, exist_ok=True)
-            for repository in (editor, desktop):
-                (repository / "package.json").write_text("{}")
+            (editor / "package.json").write_text("{}")
             npm = commands / "npm"
             npm.write_text(
                 '#!/usr/bin/env bash\n'
@@ -385,14 +391,20 @@ class ScriptValidationTests(unittest.TestCase):
                 'if [ "$FAIL_NPM" == "$*" ]; then exit 7; fi\n'
             )
             npm.chmod(0o755)
-            builder = desktop / "node_modules/.bin/electron-builder"
-            builder.write_text('#!/usr/bin/env bash\necho "packaged: $*"\n')
-            builder.chmod(0o755)
+            powershell = commands / "powershell.exe"
+            powershell.write_text(
+                '#!/usr/bin/env bash\n'
+                'printf "%s\\n" "$@" > "$CALLS"\n'
+                'echo "mock desktop build" >> "$ETROBO_ADDON/jtScratch/logs/build_scratch-desktop.log"\n'
+                'exit "$POWERSHELL_STATUS"\n'
+            )
+            powershell.chmod(0o755)
             environment = os.environ.copy()
             environment.update(
                 ETROBO_ADDON=str(root),
+                ETROBO_OS="win",
                 PATH=f"{commands}{os.pathsep}{environment['PATH']}",
-                FAIL_NPM="",
+                FAIL_NPM="", POWERSHELL_STATUS="0", CALLS=str(root / "calls"),
             )
             script = str(ADDON_DIR / "scripts/build")
             help_result = subprocess.run(
@@ -416,11 +428,15 @@ class ScriptValidationTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(desktop_result.returncode, 0, desktop_result.stderr)
+            self.assertEqual(
+                (root / "calls").read_text().splitlines(),
+                [
+                    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    str(addon / "scripts/build.ps1"), "-AddonDir", str(addon),
+                ],
+            )
             desktop_log = addon / "logs/build_scratch-desktop.log"
-            self.assertIn("npm stdout: run clean", desktop_log.read_text())
-            self.assertIn("npm stdout: run fetch", desktop_log.read_text())
-            self.assertIn("npm stdout: run compile", desktop_log.read_text())
-            self.assertIn("packaged: --win nsis --x64 --publish never", desktop_log.read_text())
+            self.assertIn("mock desktop build", desktop_log.read_text())
             self.assertIn("npm stdout: run build", editor_log.read_text())
 
             environment["FAIL_NPM"] = "run build"
@@ -431,7 +447,15 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertIn(str(editor_log), failed_result.stderr)
             self.assertIn("npm stderr: run build", editor_log.read_text())
             self.assertNotIn("completed successfully", editor_log.read_text())
-            self.assertIn("packaged:", desktop_log.read_text())
+            self.assertIn("mock desktop build", desktop_log.read_text())
+
+            environment["POWERSHELL_STATUS"] = "7"
+            desktop_result = subprocess.run(
+                ["bash", script, "desktop"],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(desktop_result.returncode, 7)
+            self.assertEqual(desktop_log.read_text().count("mock desktop build"), 1)
 
     def test_build_stops_if_log_cannot_be_created(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -729,46 +753,41 @@ class ScriptValidationTests(unittest.TestCase):
         self.assertIn("only available on Windows", result.stderr)
 
     @unittest.skipUnless(
-        shutil.which("powershell.exe"),
-        "Windows PowerShell is required",
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
     )
     def test_powershell_start_script_syntax_valid(self):
-        script = str(ADDON_DIR / "scripts/start.ps1")
-        environment = os.environ.copy()
-        environment["TEST_SCRIPT"] = script
-        command = (
-            "$tokens = $null; $errors = $null; "
-            "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
-            "$env:TEST_SCRIPT, [ref]$tokens, [ref]$errors); "
-            "exit ($errors.Count -gt 0 ? 1 : 0)"
-        )
-        result = subprocess.run(
-            ["powershell.exe", "-NoProfile", "-Command", command],
-            env=environment,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, f"PowerShell syntax error: {result.stderr}")
+        self.assert_powershell_script_syntax_valid("start.ps1")
 
     @unittest.skipUnless(
-        shutil.which("powershell.exe"),
-        "Windows PowerShell is required",
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
     )
     def test_powershell_build_script_syntax_valid(self):
-        script = str(ADDON_DIR / "scripts/build.ps1")
+        self.assert_powershell_script_syntax_valid("build.ps1")
+
+    def assert_powershell_script_syntax_valid(self, name):
+        script = subprocess.check_output(
+            ["wslpath", "-w", str(ADDON_DIR / "scripts" / name)], text=True,
+        ).strip()
         environment = os.environ.copy()
-        environment["TEST_SCRIPT"] = script
+        environment["JTSCRATCH_TEST_SCRIPT"] = script
+        environment["WSLENV"] = ":".join(
+            filter(None, [environment.get("WSLENV"), "JTSCRATCH_TEST_SCRIPT"])
+        )
         command = (
             "$tokens = $null; $errors = $null; "
-            "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
-            "$env:TEST_SCRIPT, [ref]$tokens, [ref]$errors); "
-            "exit ($errors.Count -gt 0 ? 1 : 0)"
+            "[void][System.Management.Automation.Language.Parser]::ParseFile("
+            "$env:JTSCRATCH_TEST_SCRIPT, [ref]$tokens, [ref]$errors); "
+            "if ($errors.Count -gt 0) { $errors | ForEach-Object { "
+            "[Console]::Error.WriteLine($_.ToString()) }; exit 1 }"
         )
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", command],
             env=environment,
             capture_output=True,
             text=True,
+            errors="replace",
         )
         self.assertEqual(result.returncode, 0, f"PowerShell syntax error: {result.stderr}")
 
