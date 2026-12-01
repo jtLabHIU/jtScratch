@@ -462,6 +462,20 @@ class ScriptValidationTests(unittest.TestCase):
         self.assertIn("not-a-subcommand", result.stderr)
         self.assertEqual(result.stdout, "")
 
+    def test_lowercase_launcher_alias_forwards_arguments(self):
+        environment = os.environ.copy()
+        environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
+        environment["PATH"] = f"{ADDON_DIR / 'scripts'}:{environment['PATH']}"
+        result = subprocess.run(
+            ["jtscratch", "--help"],
+            env=environment,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("usage: jtScratch <command>", result.stdout)
+        self.assertEqual(result.stderr, "")
+
     def test_existing_repository_must_be_valid(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

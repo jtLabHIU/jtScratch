@@ -13,6 +13,7 @@
 `jtScratch` は、etrobo環境に棚橋研究室版Scratch3関連のリポジトリとビルド環境を追加するアドオンです。
 
 - `scripts/jtScratch` はサブコマンドのディスパッチャーです。
+- `scripts/jtscratch` は `jtScratch` の小文字エイリアスです。
 - `scripts/install` はリポジトリ、Node.js/nvm、OS依存パッケージを準備します。
 - `scripts/activate` は `.nvmrc` に指定されたNode.jsを有効化し、対話シェルを起動します。
 - `scripts/build` は `scratch-editor` またはWindows版 `scratch-desktop` をビルドします。
@@ -74,6 +75,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - 処理のブロックごとに、その動作内容を表すコメントを平易な英語で書きます。
 - `--help`/`usage` と `--version`/`version`/`ver` の動作を維持します。
 - サブコマンド名とスクリプト名を一致させます。
+- `jtscratch` は `jtScratch` のエイリアスとして動作させます。
 - フラグを用いた処理を行う場合、ある変数に0を代入してからif内で1にするのではなく、ある変数をunsetしてから変数の値を意味のある文字列にするようにし、フラグが立っているかどうかは、その変数に文字列が代入されているかどうかで判断してください。
 
 ## パスと環境変数

@@ -41,6 +41,8 @@ ask permission to run the automatic workspace task the first time.
 If repositories or `.nvmrc` are missing, managed activation still opens the
 addon shell and sets its activation marker, but the required Node.js version
 cannot be activated until its version file is available.
+The lowercase command `jtscratch` is also available as an alias for
+`jtScratch`.
 
 Run `jtScratch build` from the activated shell to build `scratch-editor` with
 `npm run build`.
