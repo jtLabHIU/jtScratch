@@ -13,12 +13,13 @@ $script_name = "start.ps1"
 $ErrorActionPreference = 'Stop'
 
 try {
-    # Retrieve the addon directory from environment or use a default location.
-    if ([string]::IsNullOrWhiteSpace($env:ETROBO_ADDON)) {
-        throw 'ETROBO_ADDON environment variable is not set.'
+    # Retrieve the addon directory from environment.
+    # ETROBO_ADDON_JTSCRATCH is set by the Bash launcher to the full jtScratch addon path.
+    if ([string]::IsNullOrWhiteSpace($env:ETROBO_ADDON_JTSCRATCH)) {
+        throw 'ETROBO_ADDON_JTSCRATCH environment variable is not set.'
     }
     
-    $addon_dir = Join-Path $env:ETROBO_ADDON $addon_name
+    $addon_dir = $env:ETROBO_ADDON_JTSCRATCH
     if (-not (Test-Path -LiteralPath $addon_dir -PathType Container)) {
         throw "Addon directory not found: $addon_dir"
     }
