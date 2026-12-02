@@ -1,0 +1,133 @@
+diff --git a/src/blocks/scratch3_event.js b/src/blocks/scratch3_event.js
+index 10ceb10cc3d664f122cf175c82e596a0a9c7c4e6..a1d2976a96bc26b4aad8b82d4f43e0db1163ded3 100644
+--- a/src/blocks/scratch3_event.js
++++ b/src/blocks/scratch3_event.js
+@@ -1,4 +1,5 @@
+ const Cast = require('../util/cast');
++const log = require('../util/log').log;
+ 
+ class Scratch3EventBlocks {
+     constructor (runtime) {
+@@ -79,6 +80,7 @@ class Scratch3EventBlocks {
+     }
+ 
+     broadcast (args, util) {
++        this.runtime.ioDevices.helper.onBroadcast(args.BROADCAST_OPTION.name);
+         const broadcastVar = util.runtime.getTargetForStage().lookupBroadcastMsg(
+             args.BROADCAST_OPTION.id, args.BROADCAST_OPTION.name);
+         if (broadcastVar) {
+@@ -90,6 +92,7 @@ class Scratch3EventBlocks {
+     }
+ 
+     broadcastAndWait (args, util) {
++        this.runtime.ioDevices.helper.onBroadcast(args.BROADCAST_OPTION.name);
+         if (!util.stackFrame.broadcastVar) {
+             util.stackFrame.broadcastVar = util.runtime.getTargetForStage().lookupBroadcastMsg(
+                 args.BROADCAST_OPTION.id, args.BROADCAST_OPTION.name);
+diff --git a/src/engine/runtime.js b/src/engine/runtime.js
+index 61f67feea31903deb9ac044967d2c3e248e9dfda..9279edb8d8470277beb5fe0a223518dbe41e5bdb 100644
+--- a/src/engine/runtime.js
++++ b/src/engine/runtime.js
+@@ -26,6 +26,7 @@ const Mouse = require('../io/mouse');
+ const MouseWheel = require('../io/mouseWheel');
+ const UserData = require('../io/userData');
+ const Video = require('../io/video');
++const Helper = require('../io/helper');
+ 
+ const StringUtil = require('../util/string-util');
+ const uid = require('../util/uid');
+@@ -342,7 +343,8 @@ class Runtime extends EventEmitter {
+             mouse: new Mouse(this),
+             mouseWheel: new MouseWheel(this),
+             userData: new UserData(),
+-            video: new Video(this)
++            video: new Video(this),
++            helper: new Helper(this)
+         };
+ 
+         /**
+diff --git a/src/engine/variable.js b/src/engine/variable.js
+index 7617f9551aa551e9d7f6a328b714c0febed0baee..0ef8889cd14a4c3c875f6676648b089155b27afc 100644
+--- a/src/engine/variable.js
++++ b/src/engine/variable.js
+@@ -5,6 +5,7 @@
+ 
+ const uid = require('../util/uid');
+ const xmlEscape = require('../util/xml-escape');
++const dispatch = require('../dispatch/central-dispatch');
+ 
+ class Variable {
+     /**
+@@ -21,13 +22,13 @@ class Variable {
+         this.isCloud = isCloud;
+         switch (this.type) {
+         case Variable.SCALAR_TYPE:
+-            this.value = 0;
++            this._value = 0;
+             break;
+         case Variable.LIST_TYPE:
+-            this.value = [];
++            this._value = [];
+             break;
+         case Variable.BROADCAST_MESSAGE_TYPE:
+-            this.value = this.name;
++            this._value = this.name;
+             break;
+         default:
+             throw new Error(`Invalid variable type: ${this.type}`);
+@@ -40,6 +41,15 @@ class Variable {
+         }" iscloud="${this.isCloud}">${xmlEscape(this.name)}</variable>`;
+     }
+ 
++    set value(param){
++        this._value = param;
++        dispatch.services.runtime.ioDevices.helper.onChangeVariable(this);
++    }
++
++    get value(){
++        return this._value;
++    }
++
+     /**
+      * Type representation for scalar variables.
+      * This is currently represented as ''
+diff --git a/src/extension-support/extension-manager.js b/src/extension-support/extension-manager.js
+index 7cb556c5d0d4cb318abb2f0a25beddee10f161c4..1212ea6dfec2d248261bdb0d814521af24f1f007 100644
+--- a/src/extension-support/extension-manager.js
++++ b/src/extension-support/extension-manager.js
+@@ -13,6 +13,10 @@ const builtinExtensions = {
+     // but serves as a reference for loading core blocks as extensions.
+     coreExample: () => require('../blocks/scratch3_core_example'),
+     // These are the non-core built-in extensions.
++    jtv2microbit: () => require('../extensions/scratch3_jtv2microbit'),
++    jtmesh: () => require('../extensions/scratch3_jtmesh'),
++    jthttp: () => require('../extensions/scratch3_jthttp'),
++    jttello: () => require('../extensions/scratch3_jttello'),
+     pen: () => require('../extensions/scratch3_pen'),
+     wedo2: () => require('../extensions/scratch3_wedo2'),
+     music: () => require('../extensions/scratch3_music'),
+diff --git a/src/virtual-machine.js b/src/virtual-machine.js
+index 5cec44c10c1d9a13a038671e13a68e3b54550fa6..40148a28025b2c544e1826a2e5d17a1c4555559e 100644
+--- a/src/virtual-machine.js
++++ b/src/virtual-machine.js
+@@ -46,6 +46,9 @@ const CORE_EXTENSIONS = [
+ class VirtualMachine extends EventEmitter {
+     constructor () {
+         super();
++        centralDispatch.setService('vm', this).catch(e => {
++            log.error(`Failed to register vm service: ${JSON.stringify(e)}`);
++        });
+ 
+         /**
+          * VM runtime, to store blocks, I/O devices, sprites/targets, etc.
+@@ -166,6 +169,10 @@ class VirtualMachine extends EventEmitter {
+         this.flyoutBlockListener = this.flyoutBlockListener.bind(this);
+         this.monitorBlockListener = this.monitorBlockListener.bind(this);
+         this.variableListener = this.variableListener.bind(this);
++
++        this.on('VM_CALL', () => {
++            console.log('VM_CALL received.');
++        });
+     }
+ 
+     /**

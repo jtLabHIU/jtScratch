@@ -44,6 +44,10 @@ Activation through `addonman open jtScratch shell` or `terminal` also uses
 `--no-clone`; directly running `jtScratch activate` allows cloning. It then
 leaves an interactive shell open in the jtScratch addon directory. VS Code may
 ask permission to run the automatic workspace task the first time.
+Once dependencies are installed, select the workspace TypeScript version when
+VS Code prompts you, or use `TypeScript: Select TypeScript Version` and choose
+`Use Workspace Version`. This keeps editor diagnostics aligned with the
+scratch-editor installation.
 If repositories or `.nvmrc` are missing, managed activation still opens the
 addon shell and sets its activation marker, but the required Node.js version
 cannot be activated until its version file is available.
@@ -68,6 +72,13 @@ error. Existing Linux-installed `node_modules` must be preserved or removed
 before preparing Windows dependencies; the installer rejects a `.bin`
 directory without Windows `.cmd` files, but cannot detect every mixed tree.
 It does not delete dependencies.
+
+## Migration assets
+
+`bash migration/migrate.sh` copies the files in `migration/` into
+`repos/scratch-editor`, creating directories and overwriting matching files
+in that checkout. It resolves paths relative to `migration/` regardless of the
+current directory and requires the scratch-editor repository to exist first.
 
 ## Memory requirements
 

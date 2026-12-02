@@ -1,0 +1,125 @@
+diff --git a/src/lib/libraries/extensions/index.jsx b/src/lib/libraries/extensions/index.jsx
+index ba18b916b53b6ae0c44c9528662af4108dc08b8a..1b2bd3510ef20190f134a96cd9a00a187e654dc8 100644
+--- a/src/lib/libraries/extensions/index.jsx
++++ b/src/lib/libraries/extensions/index.jsx
+@@ -46,7 +46,102 @@ import gdxforInsetIconURL from './gdxfor/gdxfor-small.svg';
+ import gdxforConnectionIconURL from './gdxfor/gdxfor-illustration.svg';
+ import gdxforConnectionSmallIconURL from './gdxfor/gdxfor-small.svg';
+ 
++import jtTelloIconURL from './jttello/jttello.png';
++import jtTelloInsetIconURL from './jttello/jttello-small.png';
++import jtMeshIconURL from './jtmesh/jtmesh.png';
++import jtMeshInsetIconURL from './jtmesh/jtmesh-small.png';
++import jtV2microbitIconURL from './microbit/microbit.png';
++import jtV2microbitInsetIconURL from './microbit/microbit-small.svg';
++
+ export default [
++    {
++        name: (
++            <FormattedMessage
++                defaultMessage="jtTello"
++                description="Name for the 'jtTello' extension"
++                id="gui.extension.jttello.name"
++            />
++        ),
++        extensionId: 'jttello',
++        collaborator: 'jtLab, Hokkaido Information University.',
++        iconURL: jtTelloIconURL,
++        insetIconURL: jtTelloInsetIconURL,
++        description: (
++            <FormattedMessage
++                defaultMessage="Tello Controller"
++                description="Description for the 'jtTello' extension"
++                id="gui.extension.jttello.description"
++            />
++        ),
++        internetConnectionRequired: true,
++        featured: true
++    },
++/*    {
++        name: (
++            <FormattedMessage
++                defaultMessage="jtHTTP"
++                description="Name for the 'jtHTTP' extension"
++                id="gui.extension.jthttp.name"
++            />
++        ),
++        extensionId: 'jthttp',
++        collaborator: 'jtLab, Hokkaido Information University',
++        iconURL: jtTelloIconURL,
++        insetIconURL: jtTelloInsetIconURL,
++        description: (
++            <FormattedMessage
++                defaultMessage="jtLab HTTP Connector"
++                description="Description for the 'jtHTTP' extension"
++                id="gui.extension.jthttp.description"
++            />
++        ),
++        internetConnectionRequired: true,
++        featured: false
++    },*/
++    {
++        name: (
++            <FormattedMessage
++                defaultMessage="jtMesh"
++                description="Name for the 'jtMesh' extension"
++                id="gui.extension.jtmesh.name"
++            />
++        ),
++        extensionId: 'jtmesh',
++        collaborator: 'jtLab, Hokkaido Information University',
++        iconURL: jtMeshIconURL,
++        insetIconURL: jtMeshInsetIconURL,
++        description: (
++            <FormattedMessage
++                defaultMessage="Scratch Mesh (Remote Sensors Protocol) client/server"
++                description="Description for the 'jtMesh' extension"
++                id="gui.extension.jtmesh.description"
++            />
++        ),
++        internetConnectionRequired: true,
++        featured: true
++    },
++    {
++        name: (
++            <FormattedMessage
++                defaultMessage="jtV2micro:bit"
++                description="Name for the 'jtV2micro:bit' extension"
++                id="gui.extension.jtv2microbit.name"
++            />
++        ),
++        extensionId: 'jtv2microbit',
++        collaborator: 'jtLab, Hokkaido Information University',
++        iconURL: jtV2microbitIconURL,
++        insetIconURL: jtV2microbitInsetIconURL,
++        description: (
++            <FormattedMessage
++                defaultMessage="Yet another unofficial micro:bit v2.0 extention"
++                description="Description for the 'jtV2micro:bit' extension"
++                id="gui.extension.jtv2microbit.description"
++            />
++        ),
++        bluetoothRequired: true,
++        featured: true
++    },
+     {
+         name: (
+             <FormattedMessage
+diff --git a/webpack.config.js b/webpack.config.js
+index dc49d95cadcdb5d43b8fa30a68fa6d4737422b4a..3492c79baffb0f4220885e35de1aff1eb4a5b71b 100644
+--- a/webpack.config.js
++++ b/webpack.config.js
+@@ -20,7 +20,12 @@ const base = {
+     devServer: {
+         contentBase: path.resolve(__dirname, 'build'),
+         host: '0.0.0.0',
+-        port: process.env.PORT || 8601
++        port: process.env.PORT || 8601,
++        proxy: {
++            'jtS3H': {
++                target: 'http://localhost:5963'
++            }
++        }
+     },
+     output: {
+         library: 'GUI',

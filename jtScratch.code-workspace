@@ -1,12 +1,19 @@
 {
 	"folders": [
 		{
+			"name": "jtScratch",
 			"path": "."
+		},
+		{
+			"name": "scratch-editor",
+			"path": "repos/scratch-editor"
 		}
 	],
 	"settings": {
+		"js/ts.tsdk.path": "repos/scratch-editor/node_modules/typescript/lib",
+		"js/ts.tsdk.promptToUseWorkspaceVersion": true,
 		"terminal.integrated.env.linux": {
-			"PATH": "${workspaceFolder}/scripts:${env:PATH}"
+			"PATH": "${workspaceFolder:jtScratch}/scripts:${env:PATH}"
 		}
 	},
 	"tasks": {
@@ -15,7 +22,7 @@
 			{
 				"label": "jtScratch",
 				"type": "process",
-				"command": "${workspaceFolder}/scripts/jtScratch",
+				"command": "${workspaceFolder:jtScratch}/scripts/jtScratch",
 				"args": [
 					"activate"
 				],

@@ -1,0 +1,39 @@
+diff --git a/package.json b/package.json
+index 5a6dc7e59d66b8f8607b472150becea9b6819875..a77ed1aa96fd3d5364ef4893124a840c4db4ed4f 100644
+--- a/package.json
++++ b/package.json
+@@ -2,7 +2,7 @@
+   "name": "scratch-desktop",
+   "productName": "Scratch",
+   "description": "Scratch 3.0 as a self-contained desktop application",
+-  "author": "Scratch Foundation",
++  "author": "Scratch Foundation (jtScratch3Helper by jtFuruhata)",
+   "version": "3.18.1",
+   "license": "BSD-3-Clause",
+   "scripts": {
+diff --git a/scripts/electron-builder-wrapper.js b/scripts/electron-builder-wrapper.js
+index a7e71264270406b47124e0a188d3249ed41057fc..733d72abfa7a9bc626bd74892f38cdecca39495d 100644
+--- a/scripts/electron-builder-wrapper.js
++++ b/scripts/electron-builder-wrapper.js
+@@ -178,7 +178,7 @@ const parseArgs = function () {
+         break;
+     case 'dist':
+         doPackage = true;
+-        doSign = true;
++        doSign = false;     // modified for jtS3H: original value: true
+     }
+ 
+     return {
+diff --git a/src/main/index.js b/src/main/index.js
+index 1688313aefdbd6c77542869fcbb9d7a115c26ea6..fc629a4755e88298761f9038091a5776a58c827e 100644
+--- a/src/main/index.js
++++ b/src/main/index.js
+@@ -222,7 +222,7 @@ const createMainWindow = () => {
+     const window = createWindow({
+         width: defaultSize.width,
+         height: defaultSize.height,
+-        title: `${productName} ${version}` // something like "Scratch 3.14"
++        title: `${productName} ${version} - work with jtS3H by jtLab, Hokkaido Information University` // something like "Scratch 3.14"
+     });
+     const webContents = window.webContents;
+ 
