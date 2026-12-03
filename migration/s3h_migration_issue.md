@@ -8,6 +8,73 @@ s3hの依存関係は古く、すべてを最新版に更新するだけでは�
 
 調査対象は `repos/s3h` の `dev_3.0` ブランチ、コミット `1607130`。分析は読み取りのみで、s3h本体の変更、実際のインストール、ビルド、実機テストは行っていない。
 
+## 旧リリースブランチと現行ブランチの比較
+
+調査日: 2026年12月3日。ローカルにある `dev191017` の `c4fa3ce`
+（2020年6月20日）と `dev_3.0` の `1607130`（2024年3月5日）を比較した。
+どちらもローカルのリモート追跡ブランチと同じコミットだが、今回fetchは行っておらず、
+GitHub上の最新状態は確認していない。ブランチの切り替えやs3h本体の変更は行っていない。
+
+配布物の調査結果を踏まえ、ユーザーは `dev_3.0` がリリースブランチであったと
+最終判断した。GitHubのデフォルトブランチも `dev_3.0` であることを確認した。
+以前のREADMEに記された `dev191017` は旧リリースブランチとして扱う。
+
+`dev191017` の先端 `c4fa3ce` は `dev_3.0` の祖先であり、旧ブランチだけの
+コミットはない。`dev_3.0` には次の3コミットが追加されている。
+
+| コミット | 内容 |
+|---|---|
+| `a7516f9` | コミットメッセージは `merge from release_mBlock_191125`。mBlock向け分岐やBLE/RESTを変更。親は1つであり、Git上のマージコミットではない。 |
+| `de52961` | Scratch 3.18.1への移行としてElectron・ビルド設定・Scratch起動ファイル名などを変更。 |
+| `1607130` | READMEのビルド手順を更新。 |
+
+全体では9ファイルに差があり、s3hのJavaScript本体で変わったのは
+`src/startup.js`、`src/jtDevice/jtDevBLE.js`、`src/jtDevice/jtDevREST.js` の3ファイル。
+主な違いは以下のとおり。
+
+| 項目 | `dev191017` | `dev_3.0` |
+|---|---|---|
+| パッケージ | `1.0.0`。Electron `^7.1.7`、electron-packager `^14.0.6`。 | `2.99.0`。Electron `^8.2.5`、electron-packager `^15.1.0`。 |
+| lockfile | lockfileVersion 1。Electron `7.1.7`、electron-packager `14.0.6` を固定。 | lockfileVersion 1。Electron `8.5.5`、electron-packager `15.2.0` を固定。lockfileには間接依存を含む変更もある。 |
+| 直接の実行時依存 | `ws`、`wifi-control`、`@abandonware/noble` など。 | `package.json` の実行時依存の指定はすべて同じ。上記3つのlockfile上のバージョンも同じ。ただし、間接依存の違いまで同一ではない。 |
+| Scratch起動 | `win-unpacked/Scratch Desktop.exe` を起動する。 | `win-unpacked/Scratch 3.exe` を起動する。起動時のログ表示は旧ファイル名のまま。 |
+| mBlock向け分岐 | 通常のWebSocket repeaterを起動。 | mBlock向けのBLE起動分岐が追加されているが、`mblock_mod` は `false` で、通常は従来どおりrepeaterを起動する。 |
+| BLE/REST | BLEのREST生成時に `/microbit` を指定。温度フィールド名は `temperatrure`。 | `/jtDev/microbit/target` を指定し、温度フィールド名を `temperature` に修正。RESTで末尾が `target` の要求を `magnetometerBearing` に読み替える。BLEの `close()` も追加されたが、処理は空。 |
+| ビルド | 旧scratch-vm・scratch-gui・scratch-desktopを順にビルド・リンク。 | 同じ旧構成に加えてNode.jsのヒープ上限 `4096` MBを設定し、scratch-desktopで `npm install` を実行する。 |
+| ドキュメント | 旧ビルド手順。 | 調査時のREADMEには `dev191017` をリリース、`dev_3.0` を開発ブランチと記載し、当時のScratch upstream `3.18.1` と手順を更新。LICENSEは著作権年の表記のみ変更。 |
+
+`jtWebSockRepeater.js`、`jtMesh.js`、Wi-Fi関連など、上記3ファイル以外の
+s3hソースはブランチ間で変更されていない。ただし依存関係や起動経路が異なるため、
+両ブランチの実行時動作が完全に同じという意味ではない。
+
+### 移行時の注意
+
+- 今後の調査・移行は、現行のリリースブランチ `dev_3.0` を出発点とする。
+  ブランチの判断は、配布物の全依存関係や動作の検証完了を意味しない。
+- ユーザーによると、現在利用中のjtS3Hに含まれるScratchの起動ファイルは
+  `Scratch 3.exe` で、タイムスタンプは2020年12月6日。この名前は `dev_3.0` の
+  起動コードと一致し、名前が変わったコミット `de52961` は `dev_3.0` の12月7日の
+  コミットである。
+- 配布物の `resources/app/src` をユーザーが再度コピーし、ブランチで管理される
+  ファイルをバイト単位で比較した。24ファイルすべてが `de52961` と `1607130` の
+  両方に一致し、`dev191017` とは3ファイル、`a7516f9` とは `startup.js` が異なる。
+  コピーされた `startup.js` のタイムスタンプは2020年12月6日21:45で、その内容は
+  12月7日の `de52961` と一致する。ビルド・配布後にコミットした可能性と整合するが、
+  タイムスタンプだけではビルド・配布時刻や正確な配布元コミットを確定できない。
+- この結果は、実際に利用している配布物が以前のREADMEに書かれた `dev191017` ではなく、
+  `dev_3.0` の `de52961` と同じソースを含むことを強く示す。コピーにはGit管理外の
+  `src/test*.js` が5ファイル含まれていた。`package.json` とlockfileはコピーされて
+  いないため、配布物の依存関係や全体が特定のコミットと一致するかは未確認。
+- mBlock向けの `target` と `microbit` の宣言はコメントアウトされているため、
+  `mblock_mod` の値だけを変更しても有効化できない。BLEとRESTは既存機能を含めて
+  利用要否と互換性を確認する。RESTは末尾の名前で振り分け、指定したAPIルートを
+  検証していない点にも注意する。
+- `Scratch 3.exe` の名前は現在のDesktop配布物と一致するが、s3hは従来の相対配置を
+  前提としており、現在のjtScratchの配置でそのまま起動できるとは限らない。
+- 両ブランチとも `npm test` は未実装。今回の比較は履歴・ソース・lockfileの静的分析で、
+  インストール、実行、Scratch連携、BluetoothやTelloの実機動作は検証していない。
+  上記の通信・依存関係の課題と併せて確認する。
+
 ## 現在のインストール失敗
 
 [インストールログ](../logs/install_s3h.log)では、WindowsのNode.js 24.22.2に対応する `@abandonware/bluetooth-hci-socket` のビルド済みバイナリが見つからず、ソースビルドに移行している。その後、Windows側のPythonが見つからずビルドに失敗した。最終的には `@abandonware/noble` の `node-gyp rebuild` が失敗し、npmインストール全体が終了コード1で終了している。
