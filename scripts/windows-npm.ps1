@@ -3,8 +3,12 @@ param (
     [Parameter(Mandatory = $true)]
     [string]$Directory,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('install', 'clean', 'fetch', 'compile', 'package', 'start')]
+    [ValidateSet('install', 'clean', 'fetch', 'compile', 'package', 'start',
+        'workspace-build', 'gui-clean', 'gui-dist', 'gui-register', 'gui-link', 'build-info')]
     [string]$Action,
+    [ValidateSet('@scratch/task-herder', '@scratch/scratch-storage', '@scratch/scratch-svg-renderer',
+        '@scratch/scratch-paint', '@scratch/scratch-render', '@scratch/scratch-vm')]
+    [string]$Workspace,
     [ValidatePattern('^jtScratch-start-[a-zA-Z0-9]+$')]
     [string]$StartToken
 )
@@ -18,12 +22,52 @@ try {
         throw 'Windows npm is not available. Run jtScratch install first.'
     }
 
+    # Hash the actual Windows build environment without exposing its values.
+    if ($Action -eq 'build-info') {
+        $node = Get-Command 'node.exe' -CommandType Application -ErrorAction SilentlyContinue
+        if ($null -eq $node) {
+            throw 'Windows Node.js is not available. Run jtScratch install first.'
+        }
+        Push-Location -LiteralPath $Directory
+        try {
+            $nodeVersion = & $node.Source '--version'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Windows Node.js version.' }
+            $npmVersion = & $npm.Source '--version'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Windows npm version.' }
+        }
+        finally {
+            Pop-Location
+        }
+        $environment = [Environment]::GetEnvironmentVariables()
+        $values = @($node.Source, $nodeVersion, $npm.Source, $npmVersion)
+        foreach ($name in @($environment.Keys | Sort-Object)) {
+            $values += "$name=$($environment[$name])"
+        }
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($values -join "`0"))
+        $hasher = [Security.Cryptography.SHA256]::Create()
+        try {
+            [BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+        }
+        finally {
+            $hasher.Dispose()
+        }
+        exit 0
+    }
+
     # Serialize lifecycle scripts so concurrent native packages do not race on prebuild caches.
     $npmArgs = @(switch ($Action) {
         'install' { @('install', '--foreground-scripts') }
         'clean' { @('run', 'clean') }
         'fetch' { @('run', 'fetch') }
         'compile' { @('run', 'compile') }
+        'workspace-build' {
+            if (-not $Workspace) { throw 'A workspace is required for workspace-build.' }
+            @('run', 'build', '--workspace', $Workspace)
+        }
+        'gui-clean' { @('run', 'clean', '--workspace', '@scratch/scratch-gui') }
+        'gui-dist' { @('run', 'build:dist', '--workspace', '@scratch/scratch-gui') }
+        'gui-register' { @('link', '--workspace', '@scratch/scratch-gui', '--no-save', '--foreground-scripts') }
+        'gui-link' { @('link', '@scratch/scratch-gui', '--no-save', '--foreground-scripts') }
         'start' {
             if ($StartToken) { @('start', '--', "--jtScratch-start=$StartToken") }
             else { @('start') }
@@ -31,6 +75,28 @@ try {
     })
     Push-Location -LiteralPath $Directory
     try {
+        if ($Action -eq 'compile') {
+            $env:NODE_ENV = 'production'
+        }
+        elseif ($Action -eq 'start') {
+            $env:NODE_ENV = 'development'
+        }
+        # Avoid replacing a global GUI package or link owned by another checkout.
+        if ($Action -eq 'gui-register') {
+            $globalRoot = & $npm.Source 'root' '-g'
+            if ($LASTEXITCODE -ne 0 -or -not $globalRoot) {
+                throw 'Could not locate the Windows npm global package directory.'
+            }
+            $globalGui = Join-Path $globalRoot '@scratch\scratch-gui'
+            $existing = Get-Item -LiteralPath $globalGui -Force -ErrorAction SilentlyContinue
+            if ($null -ne $existing) {
+                $expected = (Resolve-Path -LiteralPath (Join-Path $Directory 'packages\scratch-gui')).ProviderPath
+                if (-not $existing.LinkType -or -not $existing.Target -or
+                    (Resolve-Path -LiteralPath $existing.Target[0]).ProviderPath -ne $expected) {
+                    throw "Global npm package $globalGui already exists and does not point to $expected."
+                }
+            }
+        }
         if ($Action -eq 'package') {
             & (Join-Path $Directory 'node_modules\.bin\electron-builder.cmd') --win nsis --x64 --publish never
         }

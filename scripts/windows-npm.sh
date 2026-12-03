@@ -3,6 +3,7 @@
 windows_npm() {
     local repository="$1"
     local action="$2"
+    local workspace="$3"
     local helper="$addon_dir/scripts/windows-npm.ps1"
     local helper_windows repository_windows repository_real
 
@@ -35,8 +36,13 @@ windows_npm() {
     fi
 
     if [ "$action" != "start" ]; then
-        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
-            -Directory "$repository_windows" -Action "$action"
+        if [ -n "$workspace" ]; then
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
+                -Directory "$repository_windows" -Workspace "$workspace" -Action "$action"
+        else
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
+                -Directory "$repository_windows" -Action "$action"
+        fi
         return "$?"
     fi
 

@@ -56,15 +56,31 @@ The lowercase command `jtscratch` is also available as an alias for
 `jtScratch`.
 
 Run `jtScratch build` from an activated Windows shell or terminal to
-build an unsigned Windows NSIS x64 package of `scratch-desktop`. The package
-is written to `scratch-desktop/dist`. The build runs on Windows with Windows
-Node.js; it does not use Wine. Build output is saved to `logs/build_scratch-desktop.log`
-and replaced on each build.
+build the local scratch-editor workspaces and GUI, link the GUI into
+scratch-desktop, and create an unsigned production Windows NSIS x64 package.
+The installer and unpacked application are written to `scratch-desktop/dist`.
+The build runs on Windows with Windows Node.js; it does not use Wine. Logs are
+saved to `logs/build_scratch-editor.log` and `logs/build_scratch-desktop.log`
+and replaced on each build. This overwrites editor and Desktop build outputs,
+changes Windows npm's global GUI link and Desktop's
+`node_modules`, and may download build assets. The link remains in place for
+`jtScratch start` and subsequent Desktop builds; reinstalling dependencies can
+replace it. Existing links to a different checkout are rejected. `jtScratch
+build-linked` is a compatibility alias for `jtScratch build`.
 
 Run `jtScratch start` from an activated Windows shell or terminal to
-start the `scratch-desktop` Electron application. If build outputs are missing,
-it first runs `jtScratch build`; a failed or incomplete build prevents the application
-from starting. The Electron application runs in a native Windows process with
+build and link the local editor GUI when necessary, then start the
+`scratch-desktop` development server and Electron application. The build is
+skipped only when the editor's tracked and non-ignored untracked files, npm
+installation marker, Windows build environment, GUI output and Desktop GUI
+link are unchanged since a successful build. A status message is displayed
+while these checks run; they may take some time. If the npm installation marker
+is missing, the editor is always rebuilt. Manual edits inside `node_modules`
+or Git-ignored editor files are not tracked: run `jtScratch start --rebuild`
+after such changes. Desktop still compiles on each development-server start.
+If Desktop build outputs are missing, assets are fetched before startup.
+Startup does not create an installer. A rebuild and link have the same side
+effects described above; a failed build or fetch prevents startup. The Electron application runs in a native Windows process with
 Windows Node.js. Desktop build and start refresh their Windows PATH from the
 registry, including the nvm-windows directories, before locating npm.
 Once Scratch has started, pressing Ctrl+C stops the development server and

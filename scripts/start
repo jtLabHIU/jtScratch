@@ -12,18 +12,28 @@ ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/star
 
 # Validate the requested target before starting anything.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch start [desktop|devserv]"
+    echo "usage: jtScratch start [desktop] [--rebuild] | jtScratch start devserv"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
-elif [ "$1" == "devserv" ]; then
-    echo "Error: Ubuntu devserv support is not implemented yet." >&2
-    exit 1
-elif [ "$#" -gt 1 ] || { [ -n "$1" ] && [ "$1" != "desktop" ]; }; then
-    echo "Error: Invalid start arguments. Use: jtScratch start [desktop|devserv]" >&2
-    exit 1
 fi
+
+# Accept the compatibility target and an explicit editor rebuild.
+unset start_target rebuild_editor
+for argument in "$@"; do
+    if [ "$argument" == "desktop" ] && [ -z "$start_target" ]; then
+        start_target="desktop"
+    elif [ "$argument" == "--rebuild" ] && [ -z "$rebuild_editor" ]; then
+        rebuild_editor="rebuild"
+    elif [ "$argument" == "devserv" ] && [ "$#" == "1" ]; then
+        echo "Error: Ubuntu devserv support is not implemented yet." >&2
+        exit 1
+    else
+        echo "Error: Invalid start arguments. Use: jtScratch start [desktop] [--rebuild]" >&2
+        exit 1
+    fi
+done
 
 if [ -z "$ETROBO_OS" ]; then
     echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
@@ -33,6 +43,8 @@ if [ "$ETROBO_OS" != "win" ]; then
     echo "Error: Scratch Desktop start is only available on Windows." >&2
     exit 1
 fi
+
+echo "Preparing Scratch Desktop; checking the editor build may take some time..."
 
 # Check the Windows desktop repository and npm dependencies.
 desktop_dir="$addon_dir/repos/scratch-desktop"
@@ -50,21 +62,27 @@ if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
 fi
 . "$addon_dir/scripts/windows-npm.sh"
 
-# Build missing desktop output before starting Electron.
+# Rebuild the editor when its inputs or output have changed.
+editor_args=(--if-needed)
+if [ -n "$rebuild_editor" ]; then
+    editor_args=()
+fi
+if ! bash "$addon_dir/scripts/build-editor.sh" "${editor_args[@]}"; then
+    echo "Error: scratch-editor build failed; the Electron application was not started." >&2
+    exit 1
+fi
+
+# Fetch assets for a fresh checkout; npm start compiles the Desktop itself.
 if [ ! -f "$desktop_dir/dist/main/main.js" ] || [ ! -f "$desktop_dir/dist/renderer/index.html" ]; then
-    echo "scratch-desktop build output is missing. Building before starting..."
-    "$addon_dir/scripts/build"
-    if [ "$?" != "0" ]; then
-        echo "Error: scratch-desktop build failed; the Electron application was not started." >&2
-        exit 1
-    fi
-    if [ ! -f "$desktop_dir/dist/main/main.js" ] || [ ! -f "$desktop_dir/dist/renderer/index.html" ]; then
-        echo "Error: scratch-desktop build output is still missing after building." >&2
+    echo "scratch-desktop build output is missing. Fetching assets before starting..."
+    if ! windows_npm "$desktop_dir" fetch; then
+        echo "Error: scratch-desktop asset fetch failed; the Electron application was not started." >&2
         exit 1
     fi
 fi
 
 # Start the Electron application with Windows npm.
+echo "Starting the scratch-desktop development server..."
 windows_npm "$desktop_dir" start
 status="$?"
 if [ "$status" == "130" ]; then

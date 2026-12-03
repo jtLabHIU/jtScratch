@@ -50,6 +50,12 @@ if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
 fi
 . "$addon_dir/scripts/windows-npm.sh"
 
+# Build and link the local editor before packaging Desktop.
+if ! bash "$addon_dir/scripts/build-editor.sh"; then
+    echo "Error: scratch-editor build failed; the Desktop package was not built." >&2
+    exit 1
+fi
+
 # Record each build step and stop when a command or log write fails.
 logs_dir="$addon_dir/logs"
 log_file="$logs_dir/build_scratch-desktop.log"

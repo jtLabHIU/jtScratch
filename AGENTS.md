@@ -16,8 +16,10 @@
 - `scripts/jtscratch` は `jtScratch` の小文字エイリアスです。
 - `scripts/install` はリポジトリ、Node.js/nvm、OS依存パッケージを準備します。
 - `scripts/activate` は `.nvmrc` に指定されたNode.jsを有効化し、対話シェルを起動します。
-- `scripts/build` はWindows版 `scratch-desktop` をビルドします。
-- `scripts/start` はWindows版 `scratch-desktop` を起動します。
+- `scripts/build` はローカル `scratch-editor` を反映してWindows版 `scratch-desktop` の配布物をビルドします。
+- `scripts/build-linked` は `build` の互換エイリアスです。
+- `scripts/build-editor.sh` はローカルGUIをビルドしてDesktopにリンクします。
+- `scripts/start` はローカルGUIをビルドしてWindows版 `scratch-desktop` の開発サーバーを起動します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
 
@@ -41,8 +43,10 @@ Windows側での実行を優先し、Ubuntu側での実行方法や依存関係�
 
 ```sh
 # コマンド構成（devserv は未実装）
-jtScratch build          # Windows側でビルド
-jtScratch start          # Windows側で起動
+jtScratch build          # ローカルscratch-editorを反映してWindows向け配布物をビルド
+jtScratch build-linked   # buildの互換エイリアス
+jtScratch start          # ローカルscratch-editorを反映して開発サーバーを起動
+jtScratch start --rebuild # GUIを強制的に再ビルドして起動
 jtScratch build devserv  # Ubuntu側の開発サーバー
 jtScratch start devserv  # Ubuntu側の開発サーバー
 ```
@@ -65,14 +69,20 @@ jtScratch install [--no-clone] [<absolute-path-to-jtScratchRepos>]
 # 環境を有効化し、アドオンディレクトリで対話シェルを開く
 jtScratch activate
 
-# Windows版scratch-desktopをビルド
+# ローカルscratch-editorを反映してWindows版scratch-desktopの配布物をビルド
 jtScratch build
 
 # 互換エイリアス
 jtScratch build desktop
 
-# Windows版scratch-desktopを起動
+# 互換エイリアス
+jtScratch build-linked
+
+# Windows版scratch-desktopを開発サーバーで起動
 jtScratch start
+
+# GUIを強制的に再ビルドして起動
+jtScratch start --rebuild
 
 # 互換エイリアス
 jtScratch start desktop
@@ -146,8 +156,9 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 
 ## ビルド仕様（現行実装）
 
-- `jtScratch build` は `repos/scratch-desktop` でクリーン、メディア取得、コンパイルを行い、Windows向けのNSIS x64パッケージを公開せずにビルドします。ビルドは Windows の Node.js で実行され、Wine を使用しません。
-- `jtScratch start` は `repos/scratch-desktop` の Electron アプリケーションを起動します。ビルド成果物が不足している場合は先に `jtScratch build` を実行し、失敗または成果物が不足したままの場合は起動しません。
+- `jtScratch build` はWindows npmでscratch-editorの必要なworkspaceとGUI配布物をビルドし、GUIをscratch-desktopにリンクします。その後Desktopをクリーン、メディア取得、productionモードでコンパイルし、Windows向けのNSIS x64パッケージを公開せずにビルドします。Wineは使用しません。
+- `jtScratch build-linked` は `jtScratch build` の互換エイリアスです。GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。
+- `jtScratch start` はローカルGUIのビルド入力、npmのインストール記録、Windowsのビルド環境、GUI成果物とDesktopのリンクを確認し、変更時にビルド・リンクしてから開発サーバーとElectronアプリケーションを起動します。npmのインストール記録がない場合は毎回ビルドします。`node_modules` 内やGit無視対象ファイルの手動変更後は `--rebuild` を指定します。Desktop自身は起動時に毎回コンパイルし、成果物が不足している場合はメディアを取得します。
 - `desktop` は互換エイリアスです。`devserv` は未実装でエラーを返します。Bashが処理を制御し、Windows npmの実行にPowerShellを使用します。
 - ビルドログはリポジトリごとに `logs/build_<repository-name>.log` へ保存し、ビルドのたびに同じファイルを上書きします。
 - `s3h` のビルドは今後の課題とし、現時点では実行しません。

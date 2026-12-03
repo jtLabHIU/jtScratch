@@ -118,6 +118,119 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 [build.command](../repos/s3h/build.command) は旧scratch-vm・scratch-gui構成、`npm link`、特定の成果物配置を前提としている。[startup.js](../repos/s3h/src/startup.js) はScratch Desktopの実行ファイルの場所を決め打ちしている。現在のscratch-desktopとの成果物配置、起動・終了、配布方法を見直す。
 
+#### scratch-editorの変更をscratch-desktopに反映する手順の分析
+
+調査日: 2026年12月3日。scratch-editor `7ad5c04bd`、scratch-desktop `6fd9987`、
+s3h `1607130` を対象に、設定と依存関係を読み取った。以下は調査時の候補手順であり、
+その後のコマンドによる実施結果は末尾に記す。実施する前に、外部リポジトリの生成物や
+依存関係が変更されることを確認する。
+
+旧 [build.command](../repos/s3h/build.command) は独立したscratch-vmをscratch-guiに、
+scratch-guiをscratch-desktopに `npm link` していた。現在は構成が異なる。
+
+- scratch-editorはnpm workspacesで、`packages/scratch-vm` と `packages/scratch-gui` などを
+  同じリポジトリで管理する。現在のインストールでは、monorepo内の
+  `node_modules/@scratch/scratch-vm` はworkspaceへのリンクになっている。Windowsからも
+  Junctionとして確認できた。従ってVMをGUIへ別途 `npm link` する前に、workspaceの依存関係が
+  正しく準備されているか確認する。
+- GUIのWebpackはVMを依存として読み込み、GUIの配布用ビルドを作る。また、GUIの
+  [webpack.config.js](../repos/scratch-editor/packages/scratch-gui/webpack.config.js) は
+  VM・storageのworkerや各種静的ファイルも取り込む。そのためGUIのソースだけをDesktopに
+  リンクしても十分ではなく、対応する成果物の準備とGUIの再ビルドが必要。
+- scratch-desktopは `@scratch/scratch-gui` の配布用エントリー `dist/scratch-gui.js` を使い、
+  同じ `dist` 内の `static`、`extension-worker.js`、`libraries`、`chunks` もコピーする。
+  メディア取得はGUIが公開するライブラリーJSONを使う。GUIのビルドとリンクは
+  `jtScratch build` のメディア取得より先に行う。
+- 現在Desktopの `package.json` はGUI `13.7.4-svg` を指定し、実際にもDesktopの
+  `node_modules` に同バージョンの別ディレクトリがある。scratch-editorのGUIは `15.4.0`。
+  [scripts/build](../scripts/build) はDesktopのclean・fetch・compile・packageのみ実行し、
+  scratch-editorのビルドやリンクは行わない。現状の `jtScratch start` も同様に
+  Desktopの依存先を使うため、editorの修正が自動的に反映されるわけではない。
+
+**Windowsでの候補手順:** 以下はWindows Node.js/npmを使うPowerShellで実行する想定。
+`C:\path\to\...` はWindowsから見える実際のクローン先に置き換える。各段階で失敗した場合は
+以降を実行しない。
+
+1. `scratch-editor/.nvmrc` のNode.jsバージョンをWindows側で用意・有効化し、`node --version` と
+   `npm --version` を確認する。調査時の指定は `24.23.0` だが、現在のWindows Node.jsは
+   `24.22.2`。既存のWindows向け依存関係を新しいlockfileに合わせて準備する。
+   `jtScratch install` は環境・両リポジトリの依存関係に変更を加え、ネットワーク通信や
+   管理者権限を必要とする場合がある。インストール後にリンクを設定する。
+2. scratch-editorでworkspaceリンクを確認し、必要なパッケージを依存順にビルドする候補:
+
+   ```powershell
+   Set-Location 'C:\path\to\scratch-editor'
+   Get-Item node_modules\@scratch\scratch-vm | Select-Object FullName, LinkType, Target
+   $packages = @(
+       '@scratch/task-herder', '@scratch/scratch-storage', '@scratch/scratch-svg-renderer',
+       '@scratch/scratch-paint', '@scratch/scratch-render', '@scratch/scratch-vm'
+   )
+   foreach ($package in $packages) {
+       npm.cmd run build --workspace $package
+       if ($LASTEXITCODE -ne 0) { throw "Build failed: $package" }
+   }
+   npm.cmd run clean --workspace @scratch/scratch-gui
+   if ($LASTEXITCODE -ne 0) { throw 'GUI clean failed' }
+   npm.cmd run build:dist --workspace @scratch/scratch-gui
+   if ($LASTEXITCODE -ne 0) { throw 'GUI build failed' }
+   ```
+
+   各パッケージのビルドは `dist` 等を更新し、一部は既存成果物を削除する。
+   GUIの通常の `npm run build` は `build:dev` を含み、そのコマンドは
+   `BUILD_TYPE=dev webpack` というWindowsの標準 `cmd.exe` では使えない構文を含む。
+   上記ではDesktop向けの `build:dist` を選んでいるが、この一連のビルドが実際に成功し、
+   必要な成果物をすべて生成することは未確認。特にGUIの `dist` 内の
+   `scratch-gui.js`、`static`、`extension-worker.js`、`libraries`、`chunks` を確認する。
+3. [npm linkの仕様](https://docs.npmjs.com/cli/v11/commands/npm-link/)に従い、
+   monorepoのGUI workspaceをグローバル登録し、Desktop側からスコープ付き名前でリンクする候補:
+
+   ```powershell
+   # scratch-editorのルートで実行
+   npm.cmd link --workspace @scratch/scratch-gui
+   if ($LASTEXITCODE -ne 0) { throw 'GUI global link failed' }
+   Set-Location 'C:\path\to\scratch-desktop'
+   npm.cmd link @scratch/scratch-gui --no-save
+   if ($LASTEXITCODE -ne 0) { throw 'Desktop GUI link failed' }
+   Get-Item node_modules\@scratch\scratch-gui | Select-Object FullName, LinkType, Target
+   node.exe -p "require.resolve('@scratch/scratch-gui')"
+   ```
+
+   これはグローバルnpm領域とDesktopの `node_modules` を変更する。`--no-save` は
+   Desktopの依存指定・lockfileを書き換えないため、リンクが外れれば旧バージョンに戻り得る。
+   npmのバージョン・prefix・Windowsのリンク権限を確認し、同じWindows Node.js/npmを使う。
+   GUIには外部からmicro:bit用ファイルを取得する `prepare` スクリプトがあり、npm操作で
+   ライフサイクルスクリプトが走る場合は通信と生成ファイルの更新が発生する。
+   リンク後に依存関係を再インストールするとリンクが置き換わる可能性があるため、再確認する。
+4. リンク先が `scratch-editor/packages/scratch-gui`、解決先がその `dist/scratch-gui.js` と
+   確認できた後、通常の `jtScratch build`、`jtScratch start` で検証する。Desktopビルドは
+   既存の `dist` を消して作り直し、メディアを取得し、不要な取得済みメディアを整理する。
+   外部通信と成果物の更新が発生する。GUIまたはVMを変更した場合は少なくともGUIの配布用
+   成果物を再ビルドし、worker等への影響に応じて対応パッケージも再ビルドする。リンクだけで
+   既に生成されたGUIバンドルは更新されない。
+5. Scratchでjt拡張の表示・ブロック動作、プロジェクトの読み込み・保存、メディア、
+   worker、コンソール出力を確認する。jtS3Hや実機を使う通信は別途環境を準備して検証する。
+
+**未解決:** GUI `13.7.4-svg` から `15.4.0` への置換にはDesktopとのAPI・実行時互換性の検証が
+必要。Desktopが使う主なGUIの名前付きエクスポートは新GUIのソースにも存在するが、それだけでは
+動作互換性を保証できない。React/Redux、プロジェクト保存、アセット、worker、拡張などを
+実際に検証する。`npm link` は開発用のローカル設定であり、他の環境や配布時に再現するには
+依存関係・lockfile・ビルド手順の別途設計が必要。リンクの解除や通常の依存関係への復元も、
+既存の `node_modules` を消さずに手順と副作用を確認してから行う。
+
+**実施結果:** `jtScratch build-linked` を追加し、Windows Node.js `24.22.2` で上記の
+workspaceビルド・GUIリンク・Desktopパッケージ作成が成功した。Desktopのrendererの分割
+バンドルに `jtmesh`、`jttello`、`jtv2microbit`、`jtS3H` が含まれることも確認した。
+Windows npmはDesktopのリンク時に依存関係を再整理し、脆弱性の警告を出した。
+GUIの互換性やScratch起動後の動作は未検証であり、実際に起動して確認する必要がある。
+GUIリンクは残るため、以後の `jtScratch start` とDesktopビルドにもローカルGUIが使われる。
+
+**現行コマンド:** `jtScratch build` に上記手順を統合し、Desktopのコンパイルを
+productionモードに変更した。`jtScratch build-linked` は互換エイリアスとする。
+`jtScratch start` は必要に応じてGUIを再ビルドし、開発サーバーを起動する。
+production設定のWindows向けビルドは成功し、パッケージ内のmainがローカルのrendererを
+参照することと、jt拡張のコードを含むことを確認した。配布物の単独起動は
+ユーザーがWindows上で確認した。
+
 ### テスト
 
 [package.json](../repos/s3h/package.json) の `npm test` は未実装。更新前に少なくとも起動・終了、WebSocket要求・応答、Wi-Fi関連処理の確認方法を用意する。Bluetoothを維持する場合は実機テストも必要。
