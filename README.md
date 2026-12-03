@@ -66,6 +66,10 @@ it first runs `jtScratch build`; a failed or incomplete build prevents the appli
 from starting. The Electron application runs in a native Windows process with
 Windows Node.js. Desktop build and start refresh their Windows PATH from the
 registry, including the nvm-windows directories, before locating npm.
+Once Scratch has started, pressing Ctrl+C stops the development server and
+returns to the terminal. The Scratch window may also close; if it remains open,
+close it manually. Save your project before pressing Ctrl+C, as Scratch may
+close without prompting. Electron's process output is forwarded to the terminal.
 Existing `desktop` arguments remain supported as aliases. `build devserv` and
 `start devserv` are reserved for future Ubuntu support and currently report an
 error. Existing Linux-installed `node_modules` must be preserved or removed

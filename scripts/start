@@ -66,7 +66,10 @@ fi
 
 # Start the Electron application with Windows npm.
 windows_npm "$desktop_dir" start
-if [ "$?" != "0" ]; then
+status="$?"
+if [ "$status" == "130" ]; then
+    exit 130
+elif [ "$status" != "0" ]; then
     echo "Error: scratch-desktop start failed." >&2
     exit 1
 fi

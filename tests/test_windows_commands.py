@@ -1,8 +1,10 @@
 import os
 from pathlib import Path
+import signal
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -17,7 +19,8 @@ class WindowsCommandsTests(unittest.TestCase):
         self.addon = self.root / "jtScratch"
         self.scripts = self.addon / "scripts"
         self.scripts.mkdir(parents=True)
-        for name in ("build", "start", "windows-npm.sh", "windows-npm.ps1", "setup-windows-node.ps1"):
+        for name in ("build", "start", "windows-npm.sh", "windows-npm.ps1", "windows-stop.ps1",
+                     "setup-windows-node.ps1"):
             shutil.copy2(ROOT / "scripts" / name, self.scripts / name)
         self.desktop = self.root / "repository target" / "scratch-desktop"
         self.desktop.mkdir(parents=True)
@@ -34,6 +37,7 @@ class WindowsCommandsTests(unittest.TestCase):
             'if [ "$2" = "$FAIL_PATH" ]; then exit 1; fi\n'
             'if [ "$2" = "$HELPER" ]; then echo "Z:\\\\addon\\\\windows-npm.ps1";\n'
             'elif [ "$2" = "$SETUP_HELPER" ]; then echo "Z:\\\\addon\\\\setup-windows-node.ps1";\n'
+            'elif [ "$2" = "$STOP_HELPER" ]; then echo "Z:\\\\addon\\\\windows-stop.ps1";\n'
             'else printf "%s\\n" "$WINDOWS_REPO"; fi'
         ))
         self.mock("powershell.exe", (
@@ -48,6 +52,7 @@ class WindowsCommandsTests(unittest.TestCase):
             ETROBO_ADDON=str(self.root), ETROBO_OS="win",
             PATH=f"{self.commands}{os.pathsep}{self.environment['PATH']}",
             HELPER=str(self.scripts / "windows-npm.ps1"),
+            STOP_HELPER=str(self.scripts / "windows-stop.ps1"),
             SETUP_HELPER=str(self.scripts / "setup-windows-node.ps1"),
             WINDOWS_REPO=r"C:\repository target\scratch-desktop",
             CALLS=str(self.root / "calls"), PATHS=str(self.root / "paths"),
@@ -123,6 +128,37 @@ class WindowsCommandsTests(unittest.TestCase):
             result = self.run_command("start")
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual((self.root / "calls").read_text().splitlines(), ["build"])
+
+    def test_ctrl_c_stops_windows_start_and_returns_130(self):
+        for path in ("dist/main/main.js", "dist/renderer/index.html"):
+            output = self.desktop / path
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.touch()
+        self.mock("powershell.exe", (
+            'if [[ "$*" == *windows-stop.ps1* ]]; then echo stop >> "$CALLS"; exit 0; fi\n'
+            'echo started >> "$CALLS"\n'
+            'for ((i = 0; i < 50; i++)); do sleep 0.1; done'
+        ))
+        process = subprocess.Popen(
+            ["bash", str(self.scripts / "start")],
+            env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            for _ in range(100):
+                if (self.root / "calls").exists():
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("mock Windows npm did not start")
+            os.kill(process.pid, signal.SIGINT)
+            stdout, stderr = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 130, stdout + stderr)
+            self.assertEqual((self.root / "calls").read_text().splitlines(), ["started", "stop"])
+            self.assertNotIn("scratch-desktop start failed", stderr)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
 
     def test_invalid_targets_missing_dependencies_and_path_failures(self):
         for name in ("build", "start"):
@@ -214,6 +250,59 @@ class WindowsCommandsTests(unittest.TestCase):
                     )
                     self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
                     self.assertIn(f"mock npm {expected}", result.stdout)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_stop_preserves_electron_and_unrelated_processes(self):
+        helper = subprocess.check_output(
+            ["wslpath", "-w", str(ROOT / "scripts/windows-stop.ps1")], text=True,
+        ).strip()
+        environment = os.environ.copy()
+        environment["JTS_TEST_STOP"] = helper
+        environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_STOP"]))
+        command = (
+            "$token = 'jtScratch-start-test123'; $date = Get-Date; "
+            "$global:JTS_ITEMS = @("
+            "[pscustomobject]@{ProcessId=100; ParentProcessId=1; Name='node.exe'; "
+            "CommandLine=\"node scripts/start.js --jtScratch-start=$token\"; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=101; ParentProcessId=100; Name='cmd.exe'; "
+            "CommandLine='electron'; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=102; ParentProcessId=101; Name='electron.exe'; "
+            "CommandLine='electron'; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=103; ParentProcessId=102; Name='node.exe'; "
+            "CommandLine='renderer'; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=104; ParentProcessId=1; Name='node.exe'; "
+            "CommandLine='unrelated'; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=105; ParentProcessId=1; Name='node.exe'; "
+            "CommandLine=\"npm start --jtScratch-start=$token\"; CreationDate=$date}); "
+            "$global:JTS_STOPPED = [System.Collections.Generic.List[int]]::new(); "
+            "function Get-CimInstance { param($ClassName, $Filter); "
+            "if ($Filter) { $id = [int]($Filter -replace 'ProcessId = ', ''); "
+            "return $global:JTS_ITEMS | Where-Object { $_.ProcessId -eq $id } }; return $global:JTS_ITEMS }; "
+            "Remove-Item Alias:kill; "
+            "function kill { [CmdletBinding()] param([int]$Id); $global:JTS_STOPPED.Add($Id) }; "
+            "& $env:JTS_TEST_STOP -StartToken $token; "
+            "$actual = ($global:JTS_STOPPED | Sort-Object) -join ','; "
+            "if ($actual -ne '100,101,105') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+            env=environment, capture_output=True, text=True, errors="replace",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        missing = (
+            "function Get-CimInstance { return @() }; "
+            "& $env:JTS_TEST_STOP -StartToken jtScratch-start-test123"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", missing],
+            env=environment, capture_output=True, text=True, errors="replace",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No Windows start process found", result.stderr)
 
 
 if __name__ == "__main__":

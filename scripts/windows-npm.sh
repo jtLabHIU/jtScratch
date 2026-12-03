@@ -34,6 +34,72 @@ windows_npm() {
         return 1
     fi
 
+    if [ "$action" != "start" ]; then
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
+            -Directory "$repository_windows" -Action "$action"
+        return "$?"
+    fi
+
+    # Keep the Windows launcher running until Ctrl+C can be handled explicitly.
+    local stop_helper="$addon_dir/scripts/windows-stop.ps1"
+    local stop_helper_windows token_file token launcher status
+    local interrupted
+    unset interrupted
+    if [ ! -f "$stop_helper" ]; then
+        echo "Error: Windows stop helper not found: $stop_helper" >&2
+        return 1
+    fi
+    stop_helper_windows="$(wslpath -w "$stop_helper")"
+    if [ "$?" != "0" ] || [ -z "$stop_helper_windows" ]; then
+        echo "Error: Could not convert the Windows stop helper path: $stop_helper" >&2
+        return 1
+    fi
+    token_file="$(mktemp "${TMPDIR:-/tmp}/jtScratch-start-XXXXXXXX")"
+    if [ "$?" != "0" ] || [ -z "$token_file" ]; then
+        echo "Error: Could not create a temporary Windows start token." >&2
+        return 1
+    fi
+    token="${token_file##*/}"
+
+    trap 'interrupted=interrupted' INT
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
-        -Directory "$repository_windows" -Action "$action"
+        -Directory "$repository_windows" -StartToken "$token" -Action "$action" &
+    launcher="$!"
+    while :; do
+        if [ -z "$interrupted" ]; then
+            wait "$launcher"
+            status="$?"
+        fi
+        if [ -z "$interrupted" ]; then
+            break
+        fi
+        unset interrupted
+
+        # Stop only processes belonging to this start invocation.
+        if ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$stop_helper_windows" \
+            -StartToken "$token"; then
+            echo "Error: Could not stop the Windows start process; try Ctrl+C again." >&2
+            if ! kill -0 "$launcher" 2>/dev/null; then
+                status=1
+                break
+            fi
+            continue
+        fi
+        if kill -0 "$launcher" 2>/dev/null; then
+            if ! kill "$launcher" && kill -0 "$launcher" 2>/dev/null; then
+                echo "Error: Could not stop the WSL Windows launcher ($launcher)." >&2
+                status=1
+                break
+            fi
+        fi
+        wait "$launcher" 2>/dev/null
+        status=130
+        break
+    done
+    trap - INT
+    if ! rm -- "$token_file"; then
+        echo "Error: Could not remove $token_file." >&2
+        return 1
+    fi
+    return "$status"
 }

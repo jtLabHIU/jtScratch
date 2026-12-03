@@ -4,7 +4,9 @@ param (
     [string]$Directory,
     [Parameter(Mandatory = $true)]
     [ValidateSet('install', 'clean', 'fetch', 'compile', 'package', 'start')]
-    [string]$Action
+    [string]$Action,
+    [ValidatePattern('^jtScratch-start-[a-zA-Z0-9]+$')]
+    [string]$StartToken
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +24,10 @@ try {
         'clean' { @('run', 'clean') }
         'fetch' { @('run', 'fetch') }
         'compile' { @('run', 'compile') }
-        'start' { @('start') }
+        'start' {
+            if ($StartToken) { @('start', '--', "--jtScratch-start=$StartToken") }
+            else { @('start') }
+        }
     })
     Push-Location -LiteralPath $Directory
     try {

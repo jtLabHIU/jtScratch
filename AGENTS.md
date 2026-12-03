@@ -37,6 +37,7 @@ Windows側での実行を優先し、Ubuntu側での実行方法や依存関係�
 - `build` と `start` は、オプションなしの場合にWindows側の処理を実行します。`desktop` オプションはデフォルトのWindows側処理に不要とします。
 - `build` と `start` に `devserv` オプションを指定した場合は、Ubuntu側の開発サーバーを起動します。このUbuntu側の対応は後で検討します。
 - 基本的な処理は極力Bashで行い、Windows PowerShellは必要な場合に限って使用します。
+- `jtScratch start` のCtrl+Cでは、その起動に属するWindows側の開発サーバーを停止します。Scratchのウィンドウは保存確認なしで閉じる場合があるため、事前にプロジェクトを保存します。ウィンドウが残った場合は手動で閉じます。Electronのプロセス出力はターミナルへ転送します。
 
 ```sh
 # コマンド構成（devserv は未実装）
