@@ -36,7 +36,8 @@ When the Node.js version cannot be determined, Node.js and npm dependencies
 are not installed. An existing `repos` link is used when no location is
 specified; an incomplete setup does not create a new link.
 
-Opening `jtScratch.code-workspace` starts an integrated terminal and runs
+Opening `jtScratch.code-workspace` includes the jtScratch, scratch-editor,
+scratch-desktop, and s3h folders, starts an integrated terminal, and runs
 `jtScratch activate`. This activates the Node.js version specified by
 `scratch-editor/.nvmrc` with nvm on WSL and nvm-windows. If the Windows
 version is not installed, it runs `jtScratch install --no-clone` to prepare it.

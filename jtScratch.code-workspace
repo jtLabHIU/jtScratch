@@ -7,6 +7,14 @@
 		{
 			"name": "scratch-editor",
 			"path": "repos/scratch-editor"
+		},
+		{
+			"name": "scratch-desktop",
+			"path": "repos/scratch-desktop"
+		},
+		{
+			"name": "s3h",
+			"path": "repos/s3h"
 		}
 	],
 	"settings": {
