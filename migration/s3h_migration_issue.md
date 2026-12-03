@@ -183,7 +183,55 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 ### ビルドと起動
 
-[build.command](../repos/s3h/build.command) は旧scratch-vm・scratch-gui構成、`npm link`、特定の成果物配置を前提としている。[startup.js](../repos/s3h/src/startup.js) はScratch Desktopの実行ファイルの場所を決め打ちしている。現在のscratch-desktopとの成果物配置、起動・終了、配布方法を見直す。
+[build.command](../repos/s3h/build.command) は既存のWindows版Desktop配布物を読み取り、
+jtS3Hの配布物にコピーする。[startup.js](../repos/s3h/src/startup.js) はScratch Desktopの
+実行ファイルの場所を決め打ちしている。起動・終了と配布方法の検証は引き続き必要。
+
+#### 現行版のビルド検証
+
+調査日: 2026年12月3日。s3h `8baa5b9` の追跡ファイルをWindowsの一時ディレクトリに
+コピーし、Windows Node.js `24.22.2`、npm `11.19.1` で依存関係をインストールした。
+インストールは `--foreground-scripts` を指定した。元のs3hやDesktopのソース・依存関係は
+変更していない。
+
+- 現行の依存関係では、Bluetooth関連のネイティブモジュールのビルド時にWindows用Pythonが
+  見つからずインストールに失敗した。現行の `npm run dist` は旧scratch-vm・scratch-gui
+  とDesktopを変更するため、実行していない。
+- Bluetoothを維持する場合はWindows用Pythonと必要なC++ビルドツールを準備して再検証する。
+  Pythonの準備だけで解決するか、Node.jsやElectronとの互換性を含めて確認する必要がある。
+- 別の一時コピーでユーザーの許可により `@abandonware/noble` を依存関係から外し、
+  パッケージのバージョンを `2.99.1` に変更したところ、インストールとElectron `8.5.5`・
+  electron-packager `15.2.0` によるWindows x64パッケージ生成が成功した。これは現行版
+  そのままのビルド成功ではなく、Bluetoothを含まない試作である。
+- 既存のDesktop配布物を試作へコピーし、ユーザーの許可を得て起動した。Scratchの
+  ウィンドウが表示され応答中であることと、jtS3HがTCPポート5963で待ち受けることを確認し、
+  検証用プロセスを終了した。WebSocketの要求・応答、画面の内容、jtMesh・jtTelloや
+  実機との通信、Wi-Fi機能は検証していない。
+- 終了時のログにはWi-Fiインターフェースのリセットと接続状態取得のエラーが記録された。
+  ユーザーによると検証機にはWi-Fiアダプターがなく、これが原因の可能性がある。
+  アダプターがない場合の適切な処理を後日追加する。終了処理はWi-Fi切断を試みるため、
+  アダプターがある環境での影響範囲とエラーの原因も確認する。
+- npmは24件の脆弱性を報告し、パッケージャーはWindows用アイコンを設定できなかったと
+  警告した。古いElectronを含む試作であり、正式配布に適すると判断したものではない。
+
+#### Bluetoothを含まない2.99.1のビルド
+
+- `@abandonware/noble` を依存関係から外した。BLE関連のソースは残すが、この構成では
+  Bluetooth・micro:bit BLEを利用できない。復旧する場合は依存関係と実機通信を検証する。
+- `jtScratch build` が作成したDesktop配布物を使い、Windows npmの `npm run dist` で
+  jtS3HとDesktopをまとめる。Desktopを再ビルドせず、既存の出力先は上書きしない。
+  Windows実行ファイルにはElectronの既定アイコンが使われる。
+- ユーザーは `s3h/jtS3H-win32-x64` 内を手動変更しない方針で、再ビルドのためにこの
+  出力先を削除して再作成することを許可した。現在のビルド手順自体は自動削除しない。
+- Windows上の一時コピーで `npm install --foreground-scripts` と `npm ci
+  --foreground-scripts`、`npm run dist` が成功した。配布物のバージョン、Bluetooth依存が
+  含まれないこと、Desktop実行ファイルの一致、既存出力の上書き拒否を確認した。
+- ユーザーの許可を得て、実リポジトリでもWindows npmの `npm ci --foreground-scripts` と
+  `npm run dist` を実行し、生成したjtS3Hを起動した。TCPポート5963の待受と、
+  応答中のScratchウィンドウを確認した。ウィンドウの表示には15秒以上かかった。
+  WebSocketの要求・応答、実機通信と正式配布の安全性は未検証。
+- 2026年12月4日にアイコン画像を黒く縁取り、前回の出力を削除して再ビルドした。
+  配布物のアイコンが更新画像と一致すること、Scratchのウィンドウとポート5963の待受を確認した。
 
 #### scratch-editorの変更をscratch-desktopに反映する手順の分析
 
