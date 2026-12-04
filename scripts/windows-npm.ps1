@@ -3,7 +3,7 @@ param (
     [Parameter(Mandatory = $true)]
     [string]$Directory,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('install', 'clean', 'fetch', 'compile', 'package', 'start',
+    [ValidateSet('install', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'start',
         'workspace-build', 'gui-clean', 'gui-dist', 'gui-register', 'gui-link', 'build-info')]
     [string]$Action,
     [ValidateSet('@scratch/task-herder', '@scratch/scratch-storage', '@scratch/scratch-svg-renderer',
@@ -57,6 +57,7 @@ try {
     # Serialize lifecycle scripts so concurrent native packages do not race on prebuild caches.
     $npmArgs = @(switch ($Action) {
         'install' { @('install', '--foreground-scripts') }
+        'rebuild-dependencies' { @('rebuild', '--foreground-scripts') }
         'clean' { @('run', 'clean') }
         'fetch' { @('run', 'fetch') }
         'compile' { @('run', 'compile') }

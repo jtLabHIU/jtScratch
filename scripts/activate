@@ -30,6 +30,18 @@ if [ "$ETROBO_ADDON_ACTIVATION_SOURCE" == "addonman" ] || [ "$ETROBO_ADDON_ACTIV
     install_args+=(--no-clone)
 fi
 unset ETROBO_ADDON_ACTIVATION_SOURCE
+unset install_completed incomplete_activation node_update_required update_lock_held
+
+unlock_node_update() {
+    if [ -n "$update_lock_held" ]; then
+        if ! flock -u 8; then
+            echo "Error: Could not unlock the Node.js update state." >&2
+            return 1
+        fi
+        exec 8>&-
+        unset update_lock_held
+    fi
+}
 
 # Start the addon shell after setting its activation marker.
 start_activated_shell() {
@@ -38,20 +50,34 @@ start_activated_shell() {
         echo "Error: Could not access jtScratch directory: $addon_dir" >&2
         exit 1
     fi
+    if ! unlock_node_update; then
+        exit 1
+    fi
     export ETROBO_ADDON_JTSCRATCH_ACTIVATION="activated"
     exec bash -i
 }
 
 # Allow an incomplete no-clone setup without masking installation failures.
 run_install() {
+    if [ -n "$update_lock_held" ]; then
+        if ! rm -f -- "$state_file"; then
+            echo "Error: Could not invalidate Node.js update state: $state_file" >&2
+            return 1
+        fi
+        node_update_required="required"
+    fi
     "$addon_dir/scripts/install" "${install_args[@]}"
     local install_status="$?"
     if [ "$install_status" == "10" ] && [ -n "$no_clone" ]; then
+        incomplete_activation="incomplete"
         if [ ! -s "$nvmrc_file" ]; then
             echo "Warning: Starting the jtScratch shell without activating a Node.js version." >&2
             start_activated_shell
         fi
         return 0
+    fi
+    if [ "$install_status" == "0" ]; then
+        install_completed="completed"
     fi
     return "$install_status"
 }
@@ -88,6 +114,17 @@ fi
 scratch_editor_dir="$addon_dir/repos/scratch-editor"
 nvmrc_file="$scratch_editor_dir/.nvmrc"
 
+# Serialize activation-time installations and Windows Node updates.
+if [ "$ETROBO_OS" == "win" ]; then
+    logs_dir="$addon_dir/logs"
+    state_file="$logs_dir/node-update.state"
+    if ! mkdir -p "$logs_dir" || ! exec 8>"$logs_dir/node-update.lock" || ! flock -x 8; then
+        echo "Error: Could not lock the Node.js update state in $logs_dir." >&2
+        exit 1
+    fi
+    update_lock_held="locked"
+fi
+
 # Check all repositories before an automatic no-clone installation.
 unset repositories_missing
 if [ -n "$no_clone" ]; then
@@ -115,6 +152,42 @@ fi
 if [ ! -f "$nvmrc_file" ]; then
     echo "Error: Node.js version file not found: $nvmrc_file" >&2
     exit 1
+fi
+
+# Invalidate the Windows Node update state before changing dependencies.
+if [ "$ETROBO_OS" == "win" ] && [ -z "$incomplete_activation" ]; then
+    editor_real="$(realpath -e -- "$scratch_editor_dir")"
+    desktop_real="$(realpath -e -- "$addon_dir/repos/scratch-desktop")"
+    node_version="$(cat "$nvmrc_file")"
+    if [ -z "$editor_real" ] || [ -z "$desktop_real" ] || [ -z "$node_version" ]; then
+        echo "Error: Could not determine the repositories and required Node.js version." >&2
+        exit 1
+    fi
+    required_state="$(printf '%s\n%s\n%s\n' "$editor_real" "$desktop_real" "$node_version")"
+    saved_state=""
+    if [ -f "$state_file" ]; then
+        if ! saved_state="$(cat "$state_file")"; then
+            echo "Error: Could not read Node.js update state: $state_file" >&2
+            exit 1
+        fi
+    fi
+    if [ "$saved_state" != "$required_state" ]; then
+        node_update_required="required"
+        echo "Node.js update required: installing dependencies and rebuilding Windows Desktop."
+        echo "This can download packages, require administrator privileges, and replace build outputs."
+        if ! rm -f -- "$state_file"; then
+            echo "Error: Could not invalidate Node.js update state: $state_file" >&2
+            exit 1
+        fi
+        if [ -z "$install_completed" ]; then
+            "$addon_dir/scripts/install" --no-clone
+            if [ "$?" != "0" ]; then
+                echo "Error: Could not prepare the Node.js update with jtScratch install --no-clone." >&2
+                exit 1
+            fi
+            install_completed="completed"
+        fi
+    fi
 fi
 
 # check NVM_DIR and load nvm
@@ -197,6 +270,53 @@ if [ "$ETROBO_OS" == "win" ]; then
             exit 1
         fi
     fi
+fi
+
+# Rebuild dependencies and Desktop before recording a successful Node update.
+if [ -n "$node_update_required" ] && [ -z "$incomplete_activation" ]; then
+    if ! . "$addon_dir/scripts/windows-npm.sh"; then
+        echo "Error: Could not load the Windows npm helper." >&2
+        exit 1
+    fi
+    update_log="$logs_dir/update-node.log"
+    if ! : > "$update_log"; then
+        echo "Error: Could not write Node.js update log: $update_log" >&2
+        exit 1
+    fi
+    for repository in scratch-editor scratch-desktop; do
+        echo "Rebuilding Windows npm dependencies for $repository. Log: $update_log"
+        if ! (set -o pipefail; windows_npm "$addon_dir/repos/$repository" rebuild-dependencies 2>&1 | tee -a "$update_log"); then
+            echo "Error: Could not rebuild dependencies for $repository. See $update_log" >&2
+            exit 1
+        fi
+    done
+    if ! "$addon_dir/scripts/build"; then
+        echo "Error: Could not rebuild Windows Desktop after the Node.js update." >&2
+        exit 1
+    fi
+    current_state="$(printf '%s\n%s\n%s\n' \
+        "$(realpath -e -- "$scratch_editor_dir")" \
+        "$(realpath -e -- "$addon_dir/repos/scratch-desktop")" \
+        "$(cat "$nvmrc_file")")"
+    if [ "$current_state" != "$required_state" ]; then
+        echo "Error: Repositories or required Node.js version changed during the update. Retry activation." >&2
+        exit 1
+    fi
+    if ! state_temp="$(mktemp "$logs_dir/node-update.state.XXXXXXXX")" || [ -z "$state_temp" ]; then
+        echo "Error: Could not create Node.js update state in $logs_dir." >&2
+        exit 1
+    fi
+    if ! printf '%s\n' "$required_state" > "$state_temp" ||
+       ! mv -f -- "$state_temp" "$state_file"; then
+        echo "Error: Could not save Node.js update state in $logs_dir." >&2
+        if [ -n "$state_temp" ]; then
+            rm -f -- "$state_temp" || echo "Error: Could not remove $state_temp." >&2
+        fi
+        exit 1
+    fi
+fi
+if ! unlock_node_update; then
+    exit 1
 fi
 
 # invoke bash to keep the environment active

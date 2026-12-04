@@ -377,6 +377,144 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual((root / "calls").read_text(), "--no-clone")
 
+    def test_windows_activation_prepares_and_builds_on_node_version_change(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            for name in ("scratch-editor", "scratch-desktop"):
+                subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
+            nvmrc = addon / "repos/scratch-editor/.nvmrc"
+            nvmrc.write_text("24.22.2\n")
+            scripts = addon / "scripts"
+            scripts.mkdir()
+            (scripts / "setup-windows-node.ps1").write_text("")
+            (scripts / "windows-npm.sh").write_text(
+                'windows_npm() { echo "$2 ${1##*/}" >> "$CALLS"; return "${REBUILD_STATUS:-0}"; }\n'
+            )
+            for name, body in (
+                ("install", 'echo "install $*" >> "$CALLS"; exit "${INSTALL_STATUS:-0}"'),
+                ("build", (
+                    'echo build >> "$CALLS"; '
+                    'if [ -n "$SLOW_BUILD" ]; then sleep 1; fi; '
+                    'if [ -n "$CHANGE_VERSION" ]; then echo "$CHANGE_VERSION" > "$NVMRC"; fi; '
+                    'exit "${BUILD_STATUS:-0}"'
+                )),
+            ):
+                script = scripts / name
+                script.write_text(f"#!/bin/sh\n{body}\n")
+                script.chmod(0o755)
+            nvm = root / "nvm"
+            nvm.mkdir()
+            (nvm / "nvm.sh").write_text("nvm() { return 0; }\n")
+            commands = root / "commands"
+            commands.mkdir()
+            (commands / "git").symlink_to(shutil.which("git", path=os.defpath))
+            for name, body in (
+                ("wslpath", "echo mock-path"),
+                ("powershell.exe", 'exit "${WINDOWS_SWITCH_STATUS:-0}"'),
+                ("bash", 'echo "shell $ETROBO_ADDON_JTSCRATCH_ACTIVATION" >> "$CALLS"'),
+            ):
+                command = commands / name
+                command.write_text(f"#!/bin/sh\n{body}\n")
+                command.chmod(0o755)
+            calls = root / "calls"
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root), ETROBO_OS="win",
+                ETROBO_ADDON_ACTIVATION_SOURCE="workspace",
+                NVM_DIR=str(nvm), CALLS=str(calls), NVMRC=str(nvmrc),
+                PATH=f"{commands}{os.pathsep}{environment['PATH']}",
+            )
+
+            def activate():
+                return subprocess.run(
+                    ["/bin/bash", str(ADDON_DIR / "scripts/activate")],
+                    env=environment, capture_output=True, text=True,
+                )
+
+            result = activate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                ["install --no-clone", "rebuild-dependencies scratch-editor",
+                 "rebuild-dependencies scratch-desktop", "build", "shell activated"],
+            )
+
+            calls.write_text("")
+            result = activate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["shell activated"])
+
+            calls.write_text("")
+            nvmrc.write_text("24.23.0\n")
+            environment["REBUILD_STATUS"] = "1"
+            result = activate()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls.read_text().splitlines(), ["install --no-clone", "rebuild-dependencies scratch-editor"])
+
+            calls.write_text("")
+            environment["REBUILD_STATUS"] = "0"
+            environment["BUILD_STATUS"] = "1"
+            result = activate()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                ["install --no-clone", "rebuild-dependencies scratch-editor",
+                 "rebuild-dependencies scratch-desktop", "build"],
+            )
+
+            calls.write_text("")
+            environment["BUILD_STATUS"] = "0"
+            result = activate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                ["install --no-clone", "rebuild-dependencies scratch-editor",
+                 "rebuild-dependencies scratch-desktop", "build", "shell activated"],
+            )
+
+            calls.write_text("")
+            nvmrc.write_text("24.24.0\n")
+            environment["CHANGE_VERSION"] = "24.25.0"
+            result = activate()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("changed during the update", result.stderr)
+            self.assertNotIn("shell activated", calls.read_text())
+            self.assertFalse((addon / "logs/node-update.state").exists())
+
+            calls.write_text("")
+            environment.pop("CHANGE_VERSION")
+            environment["SLOW_BUILD"] = "yes"
+            command = ["/bin/bash", str(ADDON_DIR / "scripts/activate")]
+            first = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            second = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for process in (first, second):
+                stdout, stderr = process.communicate(timeout=20)
+                self.assertEqual(process.returncode, 0, stdout + stderr)
+            recorded = calls.read_text().splitlines()
+            self.assertEqual(recorded.count("install --no-clone"), 1)
+            self.assertEqual(recorded.count("build"), 1)
+            self.assertEqual(recorded.count("shell activated"), 2)
+
+            calls.write_text("")
+            environment.pop("SLOW_BUILD")
+            environment["WINDOWS_SWITCH_STATUS"] = "1"
+            environment["INSTALL_STATUS"] = "10"
+            result = activate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["install --no-clone", "shell activated"])
+
+            calls.write_text("")
+            environment["WINDOWS_SWITCH_STATUS"] = "0"
+            environment["INSTALL_STATUS"] = "0"
+            result = activate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                ["install --no-clone", "rebuild-dependencies scratch-editor",
+                 "rebuild-dependencies scratch-desktop", "build", "shell activated"],
+            )
+
     def test_managed_activation_does_not_require_s3h(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -495,7 +633,7 @@ class ScriptValidationTests(unittest.TestCase):
             installer.write_text("#!/usr/bin/env bash\nexit 0\n")
             installer.chmod(0o755)
             environment = os.environ.copy()
-            environment.update(ETROBO_ADDON=str(root), NVM_DIR=str(root / "missing-nvm"))
+            environment.update(ETROBO_ADDON=str(root), ETROBO_OS="linux", NVM_DIR=str(root / "missing-nvm"))
             result = subprocess.run(
                 ["bash", str(ADDON_DIR / "scripts/activate")],
                 env=environment,

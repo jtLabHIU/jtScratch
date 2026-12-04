@@ -55,6 +55,22 @@ cannot be activated until its version file is available.
 The lowercase command `jtscratch` is also available as an alias for
 `jtScratch`.
 
+On Windows, activation also checks the Node.js version last used to prepare
+and build the current editor and Desktop repositories. If the record is
+missing or the required version changes, activation runs `install --no-clone`
+when necessary, then runs Windows `npm rebuild --foreground-scripts` for both
+repositories and `jtScratch build`. The record is saved only after all steps
+succeed; a failure stops activation and the next attempt retries. Incomplete
+managed installations still open the shell without building.
+
+This automatic update can access the network, require administrator
+privileges, change the Windows-wide Node.js selection, and overwrite build
+outputs and logs. It does not delete `node_modules`, but `npm install` and
+`npm rebuild` can overwrite manual changes inside it. Avoid relying on such
+changes. The update does not fetch or merge repository changes, and does not
+rebuild jtS3H. Source changes without a Node.js version change do not trigger
+this update; run `jtScratch build` when a new distribution is needed.
+
 Run `jtScratch build` from an activated Windows shell or terminal to
 build the local scratch-editor workspaces and GUI, link the GUI into
 scratch-desktop, and create an unsigned production Windows NSIS x64 package.
