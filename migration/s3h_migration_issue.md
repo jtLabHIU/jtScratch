@@ -83,24 +83,27 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 
 ## 直接依存関係
 
-現在のバージョンは [package.json](../repos/s3h/package.json) の指定範囲、最新版は調査日時点のnpmレジストリの `latest` タグを示す。最新版への更新を決定したわけではなく、OS・Node.js・Electron・APIの互換性検証が必要。
+旧指定とnpm最新版は2026年12月1日の調査時点の値を示す。最新の指定は
+[package.json](../repos/s3h/package.json) を参照する。未対応項目は最新版への更新を
+決定したわけではなく、OS・Node.js・Electron・APIの互換性検証が必要。
 
-| モジュール | 現在の指定 | npm最新版 | 更新方針・注意点 |
-|---|---:|---:|---|
-| [electron](https://registry.npmjs.org/electron/latest) | ^8.2.5 | 45.5.0 | 優先して更新。起動、トレイ、終了、パッケージングを確認する。 |
-| [@abandonware/noble](https://registry.npmjs.org/@abandonware%2fnoble/latest) | ^1.9.2-5 | 1.9.2-26 | Bluetoothが必要なら、Windows側のビルド環境、Electron向けネイティブモジュール、対応アダプターと実機通信を検証する。 |
-| [ws](https://registry.npmjs.org/ws/latest) | ^7.1.2 | 8.23.1 | WebSocketの受信データ型と既存プロトコルを確認し、受信処理を修正する。 |
-| [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | `require('uuid/v4')` を見直す。`crypto.randomUUID()` への置換も候補。 |
-| [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | API変更と日本語WindowsでのARP出力解析を確認する。 |
-| [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | APIと日本語Windowsでの応答解析を確認する。 |
-| [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 既存のコードページ変換を回帰テストする。 |
-| [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 使用箇所を確認する。現在はテスト用ファイルのみで使用しており、標準 `fetch` への置換も候補。 |
-| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 最新版でも日本語Windows向けの既存手修正が課題。更新以外の対応が必要。 |
-| [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 更新以外に、標準機能などへの置換を検討する。 |
-| [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 標準 `child_process` への置換を検討し、終了コードや出力形式の違いを確認する。 |
-| [electron-packager](https://registry.npmjs.org/electron-packager/latest) | ^15.1.0 | 17.1.2 | 後継の [@electron/packager](https://registry.npmjs.org/@electron%2fpackager/latest) 20.3.1への移行を検討する。 |
+| モジュール | 旧指定 | npm最新版（調査時） | 対応状況 | 更新方針・注意点 |
+|---|---:|---:|---|---|
+| [electron](https://registry.npmjs.org/electron/latest) | ^8.2.5 | 45.5.0 | 対応済み | Scratch Desktopと同じ42.11.18に更新。起動・終了とパッケージングを確認した。 |
+| [@abandonware/noble](https://registry.npmjs.org/@abandonware%2fnoble/latest) | ^1.9.2-5 | 1.9.2-26 | 保留 | 依存関係から除外しBluetooth機能を無効化済み。利用する場合はWindows側のビルド環境、Electron向けネイティブモジュール、対応アダプターと実機通信を検証する。 |
+| [ws](https://registry.npmjs.org/ws/latest) | ^7.1.2 | 8.23.1 | 対応済み | 8.23.1に更新。テキスト受信と接続中の終了を修正し、Windowsで要求・応答と終了を確認した。 |
+| [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | 未対応 | `require('uuid/v4')` を見直す。`crypto.randomUUID()` への置換も候補。 |
+| [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | 未対応 | API変更と日本語WindowsでのARP出力解析を確認する。 |
+| [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 未対応 | APIと日本語Windowsでの応答解析を確認する。 |
+| [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 未対応 | 既存のコードページ変換を回帰テストする。 |
+| [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 未対応 | 使用箇所を確認する。現在はテスト用ファイルのみで使用しており、標準 `fetch` への置換も候補。 |
+| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 未対応 | 最新版でも日本語Windows向けの既存手修正が課題。更新以外の対応が必要。 |
+| [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 未対応 | 更新以外に、標準機能などへの置換を検討する。 |
+| [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 未対応 | 標準 `child_process` への置換を検討し、終了コードや出力形式の違いを確認する。 |
+| [electron-packager](https://registry.npmjs.org/electron-packager/latest) | ^15.1.0 | 17.1.2 | 対応済み | Scratch Desktopと同じelectron-builder 26.18.0に移行。ASARを使用せず従来のフォルダー形式で生成する。 |
 
-現在の [package-lock.json](../repos/s3h/package-lock.json) は `lockfileVersion: 1`。更新後はlockfileの再生成と差分確認が必要。
+[package-lock.json](../repos/s3h/package-lock.json) はElectronとパッケージャーの更新時に
+再生成し、`lockfileVersion: 3` になった。
 
 ## 変更時に重要な箇所
 
@@ -110,7 +113,7 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 
 ### WebSocket
 
-[jtWebSockRepeater.js](../repos/s3h/src/jtWebSockRepeater.js) は受信値に直接 `split()` を呼んでいる。`ws` 8のNode.jsイベントではテキストもBufferで受け取るため、テキストの変換とバイナリの扱いを明示し、Scratchとの要求・応答を検証する。
+[jtWebSockRepeater.js](../repos/s3h/src/jtWebSockRepeater.js) は `ws` 8のテキストをUTF-8で文字列に変換する。バイナリはログを出して無視し、サーバー終了時は既存接続も切断する。Windowsの実s3hで要求・応答、バイナリ無視と接続中の終了を確認した。Mesh通知は模擬接続で検証し、ユーザーがjtMeshの動作を確認した。Tello実機は未確認。
 
 ### Scratch VMとs3hの通信
 
@@ -359,9 +362,9 @@ production設定のWindows向けビルドは成功し、パッケージ内のmai
 
 1. 維持する機能を確定する。特にmicro:bit/Bluetoothを引き続き利用するか確認する。
 2. Windowsでの起動とWebSocket通信の回帰テストを整備する。
-3. Electron、`ws`、`uuid`を更新し、既存の通信と起動を確認する。
+3. Electron、`ws`、`uuid`を更新し、既存の通信と起動を確認する。Electronと`ws`は対応済み。
 4. Wi-Fi・ネットワーク処理を更新し、日本語Windowsで確認する。
 5. Bluetoothを維持する場合は依存関係を更新し、Electron向けのビルドと実機通信を検証する。
-6. パッケージング、ドキュメント、lockfileを更新する。
+6. パッケージング、ドキュメント、lockfileを更新する。electron-builderへの移行は対応済み。
 
 依存関係の脆弱性は別途内容を調査する。破壊的な変更を伴う可能性があるため、内容を確認せず `npm audit fix --force` を実行しない。
