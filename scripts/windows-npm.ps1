@@ -122,11 +122,12 @@ try {
         }
         elseif ($Action -eq 's3h-start') {
             & (Join-Path $PSScriptRoot 'windows-s3h-watch.ps1') -Directory $Directory
+            $status = 0
         }
         else {
             & $npm.Source @npmArgs
         }
-        $status = $LASTEXITCODE
+        if ($Action -ne 's3h-start') { $status = $LASTEXITCODE }
     }
     finally {
         Pop-Location

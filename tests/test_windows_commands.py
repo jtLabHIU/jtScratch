@@ -675,6 +675,135 @@ class WindowsCommandsTests(unittest.TestCase):
                 process.terminate()
             process.communicate(timeout=10)
 
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required")
+    def test_s3h_watcher_exits_on_normal_close_and_retries_failed_launch(self):
+        repository = self.root / "watch-exit-repository"
+        (repository / "node_modules/electron/dist").mkdir(parents=True)
+        (repository / "node_modules/electron/dist/electron.exe").touch()
+        (repository / "src").mkdir()
+        log = self.root / "watch-exit-calls"
+        environment = self.environment.copy()
+        environment.update(WATCH_DIR=str(repository), WATCH_LOG=str(log),
+                           WATCH_SCRIPT=str(ROOT / "scripts/windows-s3h-watch.ps1"))
+        command = (
+            "$global:created = Get-Date; $global:count = 0; "
+            "function Get-CimInstance { param($ClassName, $Filter) "
+            "[pscustomobject]@{ProcessId=123; ParentProcessId=1; Name='electron.exe'; CreationDate=$global:created} }; "
+            "Remove-Item Alias:kill; function kill { [CmdletBinding()] param([int]$Id) }; "
+            "function Start-Process { param($FilePath, $ArgumentList, $WorkingDirectory, "
+            "[switch]$NoNewWindow, [switch]$PassThru) "
+            "$global:count++; Add-Content -LiteralPath $env:WATCH_LOG -Value \"start-$global:count\"; "
+            "$code = if ($global:count -ne 1) { 0 } "
+            "elseif ($env:FIRST_EXIT -eq 'unknown') { $null } else { [int]$env:FIRST_EXIT }; "
+            "$p = [pscustomobject]@{Id=123; Handle=1; HasExited=$true; ExitCode=$code}; "
+            "$p | Add-Member -MemberType ScriptMethod -Name Refresh -Value { "
+            "Add-Content -LiteralPath $env:WATCH_LOG -Value 'exited' }; "
+            "$p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {}; return $p }; "
+            "& $env:WATCH_SCRIPT -Directory $env:WATCH_DIR"
+        )
+        for code in (0, 7, "unknown"):
+            with self.subTest(exit_code=code):
+                if log.exists():
+                    log.unlink()
+                environment["FIRST_EXIT"] = str(code)
+                process = subprocess.Popen(
+                    ["pwsh", "-NoProfile", "-Command", command], env=environment,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                try:
+                    for _ in range(100):
+                        if log.exists() and "exited" in log.read_text():
+                            break
+                        if process.poll() is not None:
+                            self.fail(process.communicate()[1])
+                        time.sleep(0.05)
+                    else:
+                        self.fail("s3h exit was not detected")
+                    if code == 7:
+                        time.sleep(0.2)
+                        self.assertIsNone(process.poll(), "a failed launch should wait for a source change")
+                        (repository / "src/change.js").write_text("retry")
+                    stdout, stderr = process.communicate(timeout=8)
+                    if code == "unknown":
+                        self.assertNotEqual(process.returncode, 0)
+                        self.assertIn("Could not determine why s3h exited", stdout + stderr)
+                    else:
+                        self.assertEqual(process.returncode, 0, stdout + stderr)
+                    if code == 7:
+                        self.assertIn("s3h exited with code 7", stdout + stderr)
+                        self.assertIn("start-2", log.read_text())
+                    elif code == 0:
+                        self.assertNotIn("change a source file to retry", stdout + stderr)
+                finally:
+                    if process.poll() is None:
+                        process.terminate()
+                        process.communicate(timeout=10)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_s3h_exit_returns_from_wsl(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:TEMP)"], text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch s3h exit ", dir=temporary_parent) as temporary:
+            root = Path(temporary)
+            executable = root / "node_modules/electron/dist/electron.exe"
+            executable.parent.mkdir(parents=True)
+            environment = os.environ.copy()
+            environment["JTS_TEST_EXE"] = subprocess.check_output(
+                ["wslpath", "-w", str(executable)], text=True,
+            ).strip()
+            environment["JTS_TEST_REPOSITORY"] = subprocess.check_output(
+                ["wslpath", "-w", str(root)], text=True,
+            ).strip()
+            environment["WSLENV"] = ":".join(filter(None, [
+                environment.get("WSLENV"), "JTS_TEST_EXE", "JTS_TEST_REPOSITORY",
+            ]))
+            compile_command = (
+                "Add-Type -OutputAssembly $env:JTS_TEST_EXE -OutputType ConsoleApplication "
+                "-TypeDefinition 'public class TestElectron { public static int Main() "
+                "{ System.Threading.Thread.Sleep(1500); return 0; } }'"
+            )
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", compile_command],
+                env=environment, capture_output=True, text=True, errors="replace", timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            shell = (
+                'addon_dir="$1"; . "$addon_dir/scripts/windows-npm.sh"; '
+                'windows_npm "$2" s3h-start'
+            )
+            process = subprocess.Popen(
+                ["bash", "-c", shell, "test", str(ROOT), str(root)], env=environment,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+            )
+            try:
+                stdout, stderr = process.communicate(timeout=20)
+                self.assertEqual(process.returncode, 0, stdout + stderr)
+                self.assertIn("s3h exited normally; stopping source monitoring", stdout)
+            finally:
+                if process.poll() is None:
+                    process.send_signal(signal.SIGINT)
+                    try:
+                        process.communicate(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.communicate(timeout=10)
+                    cleanup = (
+                        "Get-CimInstance Win32_Process | Where-Object { "
+                        "$_.Name -eq 'powershell.exe' -and $_.CommandLine -and "
+                        "$_.CommandLine.Contains('windows-npm.ps1') -and "
+                        "$_.CommandLine.Contains($env:JTS_TEST_REPOSITORY) } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId }"
+                    )
+                    subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-Command", cleanup],
+                        env=environment, check=True, timeout=15,
+                    )
+
     def test_install_uses_windows_npm_for_existing_repositories(self):
         for name in ("scratch-editor", "scratch-desktop", "s3h"):
             repository = self.desktop.parent / name

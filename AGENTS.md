@@ -159,7 +159,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - `jtScratch start [editor]` はwebpackによるGUIのコンパイルを使い、外部ブラウザを開きます。`--rebuild` と `--refresh` は起動前にVMまたは関連workspaceをビルドします。
 - `jtScratch build desktop` はVM・GUIをビルドしてDesktopにリンクし、Desktopをコンパイルします。`--refresh` では関連workspaceもビルドします。`jtScratch start desktop` は毎回 `build desktop` を実行します。`build-linked` は `build desktop` の互換エイリアスです。
 - `jtScratch build s3h` は既存のDesktop `dist/win-unpacked` とs3hを合わせ、`jtScratch build dist` はDesktopも作り直したうえで配布ディレクトリを生成します。既存の `s3h/jtS3H-win32-x64` は上書きされます。
-- `jtScratch start s3h` はElectronでソースを直接実行し、変更時に自動再起動します。editorとs3hは別々に起動します。
+- `jtScratch start s3h` はElectronでソースを直接実行し、変更時に自動再起動します。s3hの正常終了時は監視も終了し、異常終了時はソース変更を待って再起動します。editorとs3hは別々に起動します。
 - GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。s3hの依存関係は事前に別途準備します。
 - Bashが処理を制御し、Windows npmや変更監視にPowerShellを使用します。
 - ビルドログはリポジトリごとに `logs/build_<repository-name>.log` へ保存し、ビルドのたびに同じファイルを上書きします。

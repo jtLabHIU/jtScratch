@@ -18,10 +18,13 @@ $root = $null
 function Start-S3H {
     $script:process = Start-Process -FilePath $electron -ArgumentList '.' -WorkingDirectory $Directory `
         -NoNewWindow -PassThru
+    $null = $script:process.Handle
     $script:root = Get-CimInstance Win32_Process -Filter "ProcessId = $($script:process.Id)"
     if ($null -eq $script:root) {
-        Write-Warning 's3h exited during startup; change a source file to retry.'
-        $script:process = $null
+        $script:process.Refresh()
+        if (-not $script:process.HasExited) {
+            throw "Could not identify s3h process $($script:process.Id) for safe cleanup; it may still be running."
+        }
     }
 }
 
@@ -69,17 +72,26 @@ try {
                 Remove-Event -EventIdentifier $queued.EventIdentifier
             }
         }
+        if ($null -ne $process) {
+            $process.Refresh()
+            if ($process.HasExited) {
+                $process.WaitForExit()
+                $exitCode = $process.ExitCode
+                if ($null -eq $exitCode) {
+                    throw 'Could not determine why s3h exited.'
+                }
+                if ($exitCode -eq 0) {
+                    Write-Output 's3h exited normally; stopping source monitoring.'
+                    return
+                }
+                Write-Warning "s3h exited with code $exitCode; change a source file to retry."
+                $process = $null
+            }
+        }
         if ($restart) {
             Write-Output 's3h source changed; restarting s3h.'
             Stop-S3H
             Start-S3H
-        }
-        elseif ($null -ne $process) {
-            $process.Refresh()
-            if ($process.HasExited) {
-                Write-Warning "s3h exited with code $($process.ExitCode); change a source file to retry."
-                $process = $null
-            }
         }
     }
 }

@@ -116,7 +116,9 @@ s3h; see the s3h repository's instructions. Desktop packaging invokes
 electron-builder's native dependency rebuild and may modify its dependencies.
 
 `start s3h` runs its source directly, without `build s3h`, and restarts it
-when source files change. Start editor and s3h separately; neither command
+when source files change. Exiting s3h normally also stops the watcher and
+returns to the shell. After an abnormal exit, the watcher waits for a source
+change before retrying. Start editor and s3h separately; neither command
 starts or restarts the other. The VM's helper retries its WebSocket connection
 after a disconnect. Requests made while disconnected fail rather than being
 replayed after reconnecting. Mesh hosting or joining is not restored
