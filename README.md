@@ -59,9 +59,9 @@ On Windows, activation also checks the Node.js version last used to prepare
 and build the current editor and Desktop repositories. If the record is
 missing or the required version changes, activation runs `install --no-clone`
 when necessary, then runs Windows `npm rebuild --foreground-scripts` for both
-repositories and `jtScratch build`. The record is saved only after all steps
-succeed; a failure stops activation and the next attempt retries. Incomplete
-managed installations still open the shell without building.
+repositories and `jtScratch build desktop --refresh`. The record is saved only
+after all steps succeed; a failure stops activation and the next attempt
+retries. Incomplete managed installations still open the shell without building.
 
 This automatic update can access the network, require administrator
 privileges, change the Windows-wide Node.js selection, and overwrite build
@@ -69,46 +69,78 @@ outputs and logs. It does not delete `node_modules`, but `npm install` and
 `npm rebuild` can overwrite manual changes inside it. Avoid relying on such
 changes. The update does not fetch or merge repository changes, and does not
 rebuild jtS3H. Source changes without a Node.js version change do not trigger
-this update; run `jtScratch build` when a new distribution is needed.
+this update; run `jtScratch build dist` when a new distribution is needed.
 
-Run `jtScratch build` from an activated Windows shell or terminal to
-build the local scratch-editor workspaces and GUI, link the GUI into
-scratch-desktop, and create an unsigned production Windows NSIS x64 package.
-The installer and unpacked application are written to `scratch-desktop/dist`.
-The build runs on Windows with Windows Node.js; it does not use Wine. Logs are
-saved to `logs/build_scratch-editor.log` and `logs/build_scratch-desktop.log`
-and replaced on each build. This overwrites editor and Desktop build outputs,
-changes Windows npm's global GUI link and Desktop's
-`node_modules`, and may download build assets. The link remains in place for
-`jtScratch start` and subsequent Desktop builds; reinstalling dependencies can
-replace it. Existing links to a different checkout are rejected. `jtScratch
-build-linked` is a compatibility alias for `jtScratch build`.
+## Development and builds
 
-Run `jtScratch start` from an activated Windows shell or terminal to
-build and link the local editor GUI when necessary, then start the
-`scratch-desktop` development server and Electron application. The build is
-skipped only when the editor's tracked and non-ignored untracked files, npm
-installation marker, Windows build environment, GUI output and Desktop GUI
-link are unchanged since a successful build. A status message is displayed
-while these checks run; they may take some time. If the npm installation marker
-is missing, the editor is always rebuilt. Manual edits inside `node_modules`
-or Git-ignored editor files are not tracked: run `jtScratch start --rebuild`
-after such changes. Desktop still compiles on each development-server start.
-If Desktop build outputs are missing, assets are fetched before startup.
-Startup does not create an installer. A rebuild and link have the same side
-effects described above; a failed build or fetch prevents startup. The Electron application runs in a native Windows process with
-Windows Node.js. Desktop build and start refresh their Windows PATH from the
-registry, including the nvm-windows directories, before locating npm.
-Once Scratch has started, pressing Ctrl+C stops the development server and
-returns to the terminal. The Scratch window may also close; if it remains open,
-close it manually. Save your project before pressing Ctrl+C, as Scratch may
-close without prompting. Electron's process output is forwarded to the terminal.
-Existing `desktop` arguments remain supported as aliases. `build devserv` and
-`start devserv` are reserved for future Ubuntu support and currently report an
-error. Existing Linux-installed `node_modules` must be preserved or removed
-before preparing Windows dependencies; the installer rejects a `.bin`
-directory without Windows `.cmd` files, but cannot detect every mixed tree.
-It does not delete dependencies.
+The following commands run with Windows Node.js from an activated etrobo shell:
+
+```sh
+jtScratch build [editor] [--rebuild|--refresh]
+jtScratch build desktop [--refresh]
+jtScratch build s3h
+jtScratch build dist
+jtScratch start [editor] [--rebuild|--refresh]
+jtScratch start s3h
+jtScratch start desktop
+```
+
+`build editor` builds the GUI without checking or building VM or other
+workspaces. `--rebuild` also builds VM; `--refresh` builds task-herder,
+scratch-storage, scratch-svg-renderer, scratch-paint, scratch-render and
+scratch-vm in that order, then builds the GUI. `start editor` instead lets
+webpack compile the GUI; its options build VM or those workspaces before
+starting the server. These options do not reinstall dependencies.
+
+Normal editor commands use existing workspace outputs even if they are missing
+or stale. In particular, after changing storage, render or svg-renderer, use
+`--refresh`. VM's extension worker and storage workers are copied from existing
+build outputs; missing or stale workers can affect their features. The editor
+and VM sources are watched by webpack, but a reload may discard an unsaved
+Scratch project.
+
+`build desktop` always builds VM and GUI, links the GUI into Desktop, and
+compiles Desktop. `--refresh` also rebuilds the related workspaces listed
+above. `start desktop` runs `build desktop` before starting Electron; restart
+it to pick up source changes. `build-linked` is an alias for `build desktop`.
+These commands do not make a distribution package.
+
+`build dist` refreshes the editor workspaces and Desktop, produces a Windows
+unpacked Desktop, then packages s3h with it in `s3h/jtS3H-win32-x64`.
+`build s3h` packages s3h with the existing
+`scratch-desktop/dist/win-unpacked` instead; it does not rebuild Desktop. Both
+replace the existing `jtS3H-win32-x64` output. They produce a directory, not
+an installer. The s3h repository and its Windows npm dependencies must be
+prepared separately because `jtScratch install` currently does not install
+s3h; see the s3h repository's instructions. Desktop packaging invokes
+electron-builder's native dependency rebuild and may modify its dependencies.
+
+`start s3h` runs its source directly, without `build s3h`, and restarts it
+when source files change. Start editor and s3h separately; neither command
+starts or restarts the other. The VM's helper retries its WebSocket connection
+after a disconnect. Requests made while disconnected fail rather than being
+replayed after reconnecting. Mesh hosting or joining is not restored
+automatically: after a disconnect, run the relevant Mesh block again.
+Previously received Mesh sensor values are cleared.
+
+Editor opens in an external browser; Chrome is opened in a new window when it
+is the Windows default browser. Editor and Desktop use TCP port 8601 by
+default; `PORT` can override it. s3h uses port 5963. A port conflict aborts
+startup without stopping the owner. Commands reject concurrent operations on
+the same build inputs while allowing editor and s3h to run separately.
+Ctrl+C stops only processes belonging to that command, not the other server
+or existing browser windows. Desktop may close without a save prompt; save
+the project first. Electron output is forwarded to the terminal.
+
+Builds overwrite generated workspace and Desktop files, and `build dist` or
+`build s3h` replaces the s3h package. Desktop builds change Windows npm's
+global GUI link and Desktop's `node_modules`; an existing link to a different
+checkout is rejected. Desktop media fetching and packaging can access the
+network. Logs in `logs/build_scratch-editor.log`, `logs/build_scratch-desktop.log`
+and `logs/build_s3h.log` are replaced on each corresponding build.
+Existing Linux-installed `node_modules` must be preserved or removed before
+preparing Windows dependencies; the installer rejects a `.bin` directory
+without Windows `.cmd` files, but cannot detect every mixed tree.
 
 ## Migration assets
 

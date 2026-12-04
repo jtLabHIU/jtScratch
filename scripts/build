@@ -1,89 +1,141 @@
 #!/usr/bin/env bash
-# etrobo environment addon subcommand: jtScratch builder
+# Build the selected jtScratch component.
 addon_name="jtScratch"
-subcommand="build"
-# Copyright (c) 2026 jtLab, Hokkaido Information University
-# Contextualized by TANAHASHI, Jiro(aka jtFuruhata) <jt@do-johodai.ac.jp>
-# Released under the MIT license
-# https://opensource.org/licenses/mit-license.php
-
 addon_dir="$ETROBO_ADDON/$addon_name"
 ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/build)"
+usage="usage: jtScratch build [editor|s3h|desktop|dist] [--rebuild|--refresh]"
 
-# Validate the requested target before creating a log.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch build [desktop|devserv]"
+    echo "$usage"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
-elif [ "$1" == "devserv" ]; then
-    echo "Error: Ubuntu devserv support is not implemented yet." >&2
-    exit 1
-elif [ "$#" -gt 1 ] || { [ -n "$1" ] && [ "$1" != "desktop" ]; }; then
-    echo "Error: Invalid build arguments. Use: jtScratch build [desktop|devserv]" >&2
-    exit 1
 fi
 
+unset target mode
+for argument in "$@"; do
+    case "$argument" in
+        editor|s3h|desktop|dist)
+            if [ -n "$target" ]; then echo "Error: Specify one build target. $usage" >&2; exit 1; fi
+            target="$argument"
+            ;;
+        --rebuild|--refresh)
+            if [ -n "$mode" ]; then echo "Error: Specify one rebuild option. $usage" >&2; exit 1; fi
+            mode="$argument"
+            ;;
+        *)
+            echo "Error: Invalid build argument: $argument. $usage" >&2
+            exit 1
+            ;;
+    esac
+done
+target="${target:-editor}"
+if { [ "$target" == "s3h" ] || [ "$target" == "dist" ]; } && [ -n "$mode" ]; then
+    echo "Error: $target does not accept rebuild options." >&2
+    exit 1
+fi
+if [ "$target" == "desktop" ] && [ "$mode" == "--rebuild" ]; then
+    echo "Error: Desktop already rebuilds VM and GUI; use --refresh for all related workspaces." >&2
+    exit 1
+fi
 if [ -z "$ETROBO_OS" ]; then
     echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
     exit 1
 fi
 if [ "$ETROBO_OS" != "win" ]; then
-    echo "Error: Scratch Desktop build is only available on Windows." >&2
+    if [ "$target" == "desktop" ]; then
+        echo "Error: Scratch Desktop build is only available on Windows." >&2
+    else
+        echo "Error: jtScratch $target build is only available on Windows." >&2
+    fi
     exit 1
 fi
-
-# Validate the desktop repository and its Windows dependencies.
-desktop_dir="$addon_dir/repos/scratch-desktop"
-if [ ! -f "$desktop_dir/package.json" ]; then
-    echo "Error: scratch-desktop repository not found at $desktop_dir. Run jtScratch install first." >&2
-    exit 1
-fi
-if [ ! -f "$desktop_dir/node_modules/.bin/rimraf.cmd" ] || [ ! -f "$desktop_dir/node_modules/.bin/electron-builder.cmd" ]; then
-    echo "Error: Windows scratch-desktop dependencies are missing. Run jtScratch install first." >&2
-    exit 1
-fi
-if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
-    echo "Error: Windows npm helper not found: $addon_dir/scripts/windows-npm.sh" >&2
-    exit 1
-fi
+. "$addon_dir/scripts/operation-locks.sh"
 . "$addon_dir/scripts/windows-npm.sh"
-
-# Build and link the local editor before packaging Desktop.
-if ! bash "$addon_dir/scripts/build-editor.sh"; then
-    echo "Error: scratch-editor build failed; the Desktop package was not built." >&2
-    exit 1
+if [ "$target" != "s3h" ]; then lock_target editor || exit 1; fi
+if [ "$target" == "desktop" ] || [ "$target" == "dist" ] || [ "$target" == "s3h" ]; then
+    lock_target desktop || exit 1
 fi
+if [ "$target" == "s3h" ] || [ "$target" == "dist" ]; then lock_target s3h || exit 1; fi
 
-# Record each build step and stop when a command or log write fails.
+desktop_dir="$addon_dir/repos/scratch-desktop"
+s3h_dir="$addon_dir/repos/s3h"
 logs_dir="$addon_dir/logs"
-log_file="$logs_dir/build_scratch-desktop.log"
-mkdir -p "$logs_dir" && : > "$log_file"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not write build log: $log_file" >&2
-    exit 1
-fi
 set -o pipefail
-echo "Build log: $log_file" | tee -a "$log_file"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not write build log: $log_file" >&2
-    exit 1
-fi
-for action in clean fetch compile package; do
-    echo "Running Windows npm $action..." | tee -a "$log_file"
-    if [ "$?" != "0" ]; then
-        echo "Error: Could not write build log: $log_file" >&2
-        exit 1
+
+build_desktop() {
+    local editor_mode="$1" log_file action
+    if [ ! -f "$desktop_dir/package.json" ] || [ ! -f "$desktop_dir/node_modules/.bin/electron-builder.cmd" ]; then
+        echo "Error: scratch-desktop or its Windows dependencies are missing. Run jtScratch install first." >&2
+        return 1
     fi
-    windows_npm "$desktop_dir" "$action" 2>&1 | tee -a "$log_file"
-    if [ "$?" != "0" ]; then
-        echo "Error: scratch-desktop $action failed. See $log_file" >&2
-        exit 1
+    if ! bash "$addon_dir/scripts/build-editor.sh" "$editor_mode" --link; then
+        echo "Error: scratch-editor build failed; Desktop was not built." >&2
+        return 1
     fi
-done
-echo "Windows Scratch Desktop build completed successfully." | tee -a "$log_file"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not write build log: $log_file" >&2
-    exit 1
-fi
+    log_file="$logs_dir/build_scratch-desktop.log"
+    if ! : > "$log_file"; then echo "Error: Could not write build log: $log_file" >&2; return 1; fi
+    for action in clean fetch compile; do
+        echo "Running Windows npm $action. Log: $log_file" | tee -a "$log_file" || return 1
+        if ! windows_npm "$desktop_dir" "$action" 2>&1 | tee -a "$log_file"; then
+            echo "Error: scratch-desktop $action failed. See $log_file" >&2
+            return 1
+        fi
+    done
+}
+
+build_s3h() {
+    local output="$s3h_dir/jtS3H-win32-x64"
+    local desktop_output="$desktop_dir/dist/win-unpacked"
+    local log_file="$logs_dir/build_s3h.log"
+    if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/node_modules/.bin/electron-packager.cmd" ]; then
+        echo "Error: s3h or its Windows electron-packager dependency is missing. Prepare s3h with Windows npm first." >&2
+        return 1
+    fi
+    if [ ! -f "$desktop_output/Scratch 3.exe" ]; then
+        echo "Error: Windows Desktop package not found: $desktop_output. Run jtScratch build dist first." >&2
+        return 1
+    fi
+    if [ -L "$output" ]; then
+        echo "Error: Refusing to overwrite a symbolic link: $output" >&2
+        return 1
+    fi
+    if ! : > "$log_file"; then echo "Error: Could not write build log: $log_file" >&2; return 1; fi
+    echo "Packaging s3h. Log: $log_file" | tee -a "$log_file" || return 1
+    if ! windows_npm "$s3h_dir" s3h-package 2>&1 | tee -a "$log_file"; then
+        echo "Error: s3h packaging failed. See $log_file" >&2
+        return 1
+    fi
+    if [ ! -f "$output/jtS3H.exe" ] || [ ! -d "$output/resources/app/asset" ]; then
+        echo "Error: s3h package is incomplete. See $log_file" >&2
+        return 1
+    fi
+    if ! cp -R -- "$output/resources/app/asset" "$output/asset" ||
+       ! cp -R -- "$desktop_output" "$output/win-unpacked"; then
+        echo "Error: Could not assemble s3h package in $output. See $log_file" >&2
+        return 1
+    fi
+    echo "s3h package created: $output"
+}
+
+case "$target" in
+    editor)
+        if [ -n "$mode" ]; then bash "$addon_dir/scripts/build-editor.sh" "$mode"
+        else bash "$addon_dir/scripts/build-editor.sh"; fi
+        ;;
+    desktop)
+        if [ "$mode" == "--refresh" ]; then build_desktop --refresh
+        else build_desktop --rebuild; fi
+        ;;
+    s3h) build_s3h ;;
+    dist)
+        if ! build_desktop --refresh; then exit 1; fi
+        log_file="$logs_dir/build_scratch-desktop.log"
+        if ! windows_npm "$desktop_dir" package-dir 2>&1 | tee -a "$log_file"; then
+            echo "Error: scratch-desktop packaging failed. See $log_file" >&2
+            exit 1
+        fi
+        build_s3h
+        ;;
+esac

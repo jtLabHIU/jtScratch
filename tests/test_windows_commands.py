@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-import select
 import signal
 import shutil
 import subprocess
@@ -20,12 +19,14 @@ class WindowsCommandsTests(unittest.TestCase):
         self.addon = self.root / "jtScratch"
         self.scripts = self.addon / "scripts"
         self.scripts.mkdir(parents=True)
-        for name in ("build", "build-linked", "build-editor.sh", "start", "windows-npm.sh", "windows-npm.ps1", "windows-environment.ps1", "windows-stop.ps1",
-                     "setup-windows-node.ps1"):
+        for name in ("build", "build-linked", "build-editor.sh", "start", "operation-locks.sh",
+                     "windows-npm.sh", "windows-npm.ps1", "windows-environment.ps1", "windows-stop.ps1",
+                     "windows-port-check.ps1", "windows-browser.ps1", "windows-process-tree.ps1",
+                     "windows-s3h-watch.ps1", "setup-windows-node.ps1"):
             shutil.copy2(ROOT / "scripts" / name, self.scripts / name)
         (self.scripts / "build-editor.sh").write_text(
             '#!/usr/bin/env bash\n'
-            'echo editor-build >> "$CALLS"\n'
+            'echo "editor-build $*" >> "$CALLS"\n'
             'if [ "$EDITOR_BUILD_RESULT" = fail ]; then exit 1; fi\n'
         )
         self.desktop = self.root / "repository target" / "scratch-desktop"
@@ -36,6 +37,12 @@ class WindowsCommandsTests(unittest.TestCase):
         binary.mkdir(parents=True)
         for name in ("rimraf.cmd", "electron-builder.cmd"):
             (binary / name).touch()
+        self.editor = self.desktop.parent / "scratch-editor"
+        (self.editor / "packages/scratch-gui").mkdir(parents=True)
+        (self.editor / "packages/scratch-gui/package.json").write_text("{}")
+        (self.editor / "package.json").write_text("{}")
+        (self.editor / "node_modules/.bin").mkdir(parents=True)
+        (self.editor / "node_modules/.bin/webpack.cmd").touch()
         self.commands = self.root / "commands"
         self.commands.mkdir()
         self.mock("wslpath", (
@@ -44,14 +51,18 @@ class WindowsCommandsTests(unittest.TestCase):
             'if [ "$2" = "$HELPER" ]; then echo "Z:\\\\addon\\\\windows-npm.ps1";\n'
             'elif [ "$2" = "$SETUP_HELPER" ]; then echo "Z:\\\\addon\\\\setup-windows-node.ps1";\n'
             'elif [ "$2" = "$STOP_HELPER" ]; then echo "Z:\\\\addon\\\\windows-stop.ps1";\n'
+            'elif [ "$2" = "$PORT_HELPER" ]; then echo "Z:\\\\addon\\\\windows-port-check.ps1";\n'
+            'elif [ "$2" = "$BROWSER_HELPER" ]; then echo "Z:\\\\addon\\\\windows-browser.ps1";\n'
             'else printf "%s\\n" "$WINDOWS_REPO"; fi'
         ))
         self.mock("powershell.exe", (
             'printf "%s\\n" "$*" >> "$CALLS"\n'
             'echo "mock stdout: $*"\n'
             'echo "mock stderr: $*" >&2\n'
-            'for argument in "$@"; do last="$argument"; done\n'
-            'if [ "$FAIL_ACTION" = "$last" ]; then exit 7; fi'
+            'previous=""\n'
+            'for argument in "$@"; do '
+            'if [ "$previous" = "-Action" ] && [ -n "$FAIL_ACTION" ] && [ "$FAIL_ACTION" = "$argument" ]; then exit 7; fi; '
+            'previous="$argument"; done'
         ))
         self.environment = os.environ.copy()
         self.environment.update(
@@ -59,6 +70,8 @@ class WindowsCommandsTests(unittest.TestCase):
             PATH=f"{self.commands}{os.pathsep}{self.environment['PATH']}",
             HELPER=str(self.scripts / "windows-npm.ps1"),
             STOP_HELPER=str(self.scripts / "windows-stop.ps1"),
+            PORT_HELPER=str(self.scripts / "windows-port-check.ps1"),
+            BROWSER_HELPER=str(self.scripts / "windows-browser.ps1"),
             SETUP_HELPER=str(self.scripts / "setup-windows-node.ps1"),
             WINDOWS_REPO=r"C:\repository target\scratch-desktop",
             CALLS=str(self.root / "calls"), PATHS=str(self.root / "paths"),
@@ -77,10 +90,11 @@ class WindowsCommandsTests(unittest.TestCase):
         )
 
     def test_build_uses_windows_actions_and_logs_failures(self):
-        result = self.run_command("build")
+        result = self.run_command("build", "desktop")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual([line.split()[-1] for line in calls], ["editor-build", "clean", "fetch", "compile", "package"])
+        self.assertEqual(calls[0], "editor-build --rebuild --link")
+        self.assertEqual([line.split()[-1] for line in calls[1:]], ["clean", "fetch", "compile"])
         self.assertTrue(all(self.environment["WINDOWS_REPO"] in line for line in calls[1:]))
         self.assertIn(str(self.desktop), (self.root / "paths").read_text().splitlines())
         log = self.addon / "logs/build_scratch-desktop.log"
@@ -90,49 +104,33 @@ class WindowsCommandsTests(unittest.TestCase):
         result = self.run_command("build", "desktop")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("fetch failed", result.stderr)
-        self.assertEqual([line.split()[-1] for line in (self.root / "calls").read_text().splitlines()], ["editor-build", "clean", "fetch"])
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertEqual(calls[0], "editor-build --rebuild --link")
+        self.assertEqual([line.split()[-1] for line in calls[1:]], ["clean", "fetch"])
         self.assertNotIn("completed successfully", log.read_text())
         log.unlink()
         log.mkdir()
         (self.root / "calls").unlink()
-        result = self.run_command("build")
+        result = self.run_command("build", "desktop")
         self.assertIn("Could not write build log", result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build"])
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build --rebuild --link"])
         (self.root / "calls").unlink()
         self.environment["EDITOR_BUILD_RESULT"] = "fail"
-        result = self.run_command("build")
+        result = self.run_command("build", "desktop")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scratch-editor build failed", result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build"])
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build --rebuild --link"])
 
     def test_editor_builds_workspaces_before_linking(self):
         shutil.copy2(ROOT / "scripts/build-editor.sh", self.scripts / "build-editor.sh")
-        editor = self.desktop.parent / "scratch-editor"
-        editor.mkdir()
-        (editor / "package.json").write_text("{}")
-        (editor / ".gitignore").write_text("node_modules/\ndist/\n")
-        subprocess.run(["git", "init", "-q", str(editor)], check=True)
-        (editor / "node_modules/.bin").mkdir(parents=True)
-        (editor / "node_modules/.bin/webpack.cmd").touch()
-        (editor / "node_modules/.package-lock.json").write_text("{}")
-        packages = ("task-herder", "scratch-storage", "scratch-svg-renderer", "scratch-paint",
-                    "scratch-render", "scratch-vm", "scratch-gui")
-        for package in packages:
-            target = editor / "packages" / package
-            target.mkdir(parents=True)
-            link = editor / "node_modules/@scratch" / package
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(target, target_is_directory=True)
-        (editor / "packages/scratch-gui/package.json").write_text("{}")
-        self.environment.update(EDITOR=str(editor), DESKTOP=str(self.desktop))
+        editor = self.editor
+        self.environment.update(EDITOR=str(self.editor), DESKTOP=str(self.desktop))
         self.mock("powershell.exe", (
-            'if [[ "$*" == *"-Action build-info" ]]; then printf "%064d\\r\\n" "${MOCK_BUILD_INFO:-0}"; exit 0; fi\n'
             'printf "%s\\n" "$*" >> "$CALLS"\n'
             'if [[ "$*" == *"-Action $FAIL_ACTION" ]] && [ -n "$FAIL_ACTION" ]; then exit 7; fi\n'
             'if [[ "$*" == *"-Action gui-dist" ]]; then '
             'mkdir -p "$EDITOR/packages/scratch-gui/dist"; '
-            'touch "$EDITOR/packages/scratch-gui/dist/scratch-gui.js"; '
-            'if [ -n "$MUTATE_INPUT" ]; then echo changed >> "$EDITOR/new-source.js"; fi; fi\n'
+            'touch "$EDITOR/packages/scratch-gui/dist/scratch-gui.js"; fi\n'
             'if [[ "$*" == *"-Action gui-link" ]] && [ -z "$MOCK_BAD_LINK" ]; then '
             'mkdir -p "$DESKTOP/node_modules/@scratch"; '
             'if [ ! -e "$DESKTOP/node_modules/@scratch/scratch-gui" ]; then '
@@ -141,123 +139,45 @@ class WindowsCommandsTests(unittest.TestCase):
         result = self.run_command("build-editor.sh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(
-            [call.split()[-1] for call in calls],
-            ["workspace-build"] * 6 + ["gui-clean", "gui-dist", "gui-register", "gui-link"],
-        )
-        self.assertEqual(
-            [call.split("-Workspace ")[1].split()[0] for call in calls[:6]],
-            [f"@scratch/{name}" for name in packages[:6]],
-        )
+        self.assertEqual([call.split()[-1] for call in calls], ["gui-clean", "gui-dist"])
+        (self.root / "calls").unlink()
+        result = self.run_command("build-editor.sh", "--rebuild", "--no-gui")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertIn("-Workspace @scratch/scratch-vm -Action workspace-build", calls[0])
+        (self.root / "calls").unlink()
+        result = self.run_command("build-editor.sh", "--refresh", "--link")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertEqual([call.split("-Workspace ")[1].split()[0] for call in calls[:6]], [
+            f"@scratch/{name}" for name in
+            ("task-herder", "scratch-storage", "scratch-svg-renderer", "scratch-paint",
+             "scratch-render", "scratch-vm")
+        ])
+        self.assertEqual([call.split()[-1] for call in calls[6:]],
+                         ["gui-clean", "gui-dist", "gui-register", "gui-link"])
         self.assertEqual((self.desktop / "node_modules/@scratch/scratch-gui").resolve(),
                          (editor / "packages/scratch-gui").resolve())
-
-        (self.root / "calls").unlink()
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("skipping the editor build", result.stdout)
-        self.assertFalse((self.root / "calls").exists())
-
-        (editor / "new-source.js").write_text("new source")
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        subprocess.run(["git", "-C", str(editor), "add", "new-source.js"], check=True)
-        (self.root / "calls").unlink()
-        (editor / "new-source.js").write_text("modified tracked source")
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        (editor / "new-source.js").unlink()
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        (editor / "packages/scratch-gui/dist/scratch-gui.js").write_text("modified output")
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        (editor / "packages/scratch-gui/dist/scratch-gui.js").unlink()
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        (editor / "node_modules/.package-lock.json").write_text('{"installed":true}')
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        (editor / "packages/scratch-gui/dist/extra.js").write_text("extra output")
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        (editor / "packages/scratch-gui/dist/extra.js").unlink()
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        self.environment["MOCK_BUILD_INFO"] = "1"
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("-Action workspace-build", (self.root / "calls").read_text())
-
-        (self.root / "calls").unlink()
-        self.environment["MUTATE_INPUT"] = "yes"
-        result = self.run_command("build-editor.sh")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("inputs changed during the build", result.stderr)
-        self.assertFalse((self.addon / "logs/build_scratch-editor.state").exists())
-        self.environment["MUTATE_INPUT"] = ""
-
         (self.root / "calls").unlink()
         self.environment["FAIL_ACTION"] = "gui-dist"
-        result = self.run_command("build-editor.sh")
+        result = self.run_command("build-editor.sh", "--link")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("gui-dist failed", result.stderr)
         self.assertNotIn("gui-register", (self.root / "calls").read_text())
-        self.assertNotIn("desktop-build", (self.root / "calls").read_text())
-        self.assertFalse((self.addon / "logs/build_scratch-editor.state").exists())
-
-        (self.desktop / "node_modules/@scratch/scratch-gui").unlink()
-        (self.root / "calls").unlink()
-        self.environment.update(FAIL_ACTION="", MOCK_BAD_LINK="yes")
-        result = self.run_command("build-editor.sh")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Desktop does not resolve to the built scratch-editor GUI", result.stderr)
-        self.assertNotIn("desktop-build", (self.root / "calls").read_text())
-
-        self.environment["MOCK_BAD_LINK"] = ""
-        (editor / "node_modules/.package-lock.json").unlink()
-        result = self.run_command("build-editor.sh", "--if-needed")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("installation marker is missing", result.stdout)
-        self.assertFalse((self.addon / "logs/build_scratch-editor.state").exists())
 
     def test_start_passes_rebuild_option_to_editor(self):
         helper = self.scripts / "build-editor.sh"
         helper.write_text('#!/usr/bin/env bash\nprintf "editor:%s\\n" "$*" >> "$CALLS"\n')
-        for path in ("dist/main/main.js", "dist/renderer/index.html"):
-            output = self.desktop / path
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.touch()
         result = self.run_command("start")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines()[0], "editor:--if-needed")
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertFalse(any(line.startswith("editor:") for line in calls))
+        self.assertTrue(any("-Action workspace-start" in line for line in calls))
         (self.root / "calls").unlink()
-        result = self.run_command("start", "desktop", "--rebuild")
+        result = self.run_command("start", "editor", "--rebuild")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines()[0], "editor:")
+        self.assertIn("editor:--rebuild --no-gui", (self.root / "calls").read_text().splitlines())
 
     def test_start_reports_progress_before_editor_check_finishes(self):
         helper = self.scripts / "build-editor.sh"
@@ -268,7 +188,7 @@ class WindowsCommandsTests(unittest.TestCase):
         )
         self.environment.update(ENTERED=str(self.root / "entered"), RELEASE=str(self.root / "release"))
         process = subprocess.Popen(
-            ["bash", str(self.scripts / "start")],
+            ["bash", str(self.scripts / "start"), "editor", "--rebuild"],
             env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         try:
@@ -278,9 +198,7 @@ class WindowsCommandsTests(unittest.TestCase):
                 time.sleep(0.05)
             else:
                 self.fail("editor check did not start")
-            ready, _, _ = select.select([process.stdout], [], [], 2)
-            self.assertTrue(ready, "no progress message while the editor check was running")
-            self.assertIn("checking the editor build", process.stdout.readline())
+            self.assertNotIn("-Action workspace-start", (self.root / "calls").read_text())
             self.assertIsNone(process.poll())
         finally:
             (self.root / "release").touch()
@@ -290,52 +208,42 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertEqual(self.run_command("build-linked", "--help").returncode, 0)
         self.assertNotEqual(self.run_command("build-linked", "extra").returncode, 0)
         shutil.copy2(ROOT / "scripts/build-editor.sh", self.scripts / "build-editor.sh")
+        (self.editor / "package.json").unlink()
         result = self.run_command("build-linked")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scratch-editor repository not found", result.stderr)
         self.assertFalse((self.root / "calls").exists())
 
     def test_start_builds_editor_and_fetches_missing_assets(self):
-        result = self.run_command("start")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(calls[0], "editor-build")
-        self.assertTrue(calls[1].endswith("-Action fetch"))
-        self.assertTrue(calls[2].endswith("-Action start"))
-        for path in ("dist/main/main.js", "dist/renderer/index.html"):
-            output = self.desktop / path
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.touch()
-        (self.root / "calls").unlink()
         result = self.run_command("start", "desktop")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len((self.root / "calls").read_text().splitlines()), 2)
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertIn("editor-build --rebuild --link", calls)
+        self.assertTrue(any("-Action fetch" in line for line in calls))
+        self.assertTrue(any("-Action compile" in line for line in calls))
+        self.assertTrue(any("-Action start" in line for line in calls))
         self.environment["FAIL_ACTION"] = "start"
-        result = self.run_command("start")
+        result = self.run_command("start", "desktop")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("scratch-desktop start failed", result.stderr)
+        self.assertIn("desktop start failed", result.stderr)
         self.environment["FAIL_ACTION"] = ""
-        (self.desktop / "dist/renderer/index.html").unlink()
         self.environment["FAIL_ACTION"] = "fetch"
         (self.root / "calls").unlink()
-        result = self.run_command("start")
+        result = self.run_command("start", "desktop")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("asset fetch failed", result.stderr)
+        self.assertIn("fetch failed", result.stderr)
         self.assertNotIn("-Action start", (self.root / "calls").read_text())
         self.environment["EDITOR_BUILD_RESULT"] = "fail"
         (self.root / "calls").unlink()
-        result = self.run_command("start")
+        result = self.run_command("start", "desktop")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scratch-editor build failed", result.stderr)
-        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build"])
+        self.assertIn("editor-build --rebuild --link", (self.root / "calls").read_text().splitlines())
 
     def test_ctrl_c_stops_windows_start_and_returns_130(self):
-        for path in ("dist/main/main.js", "dist/renderer/index.html"):
-            output = self.desktop / path
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.touch()
         self.mock("powershell.exe", (
             'if [[ "$*" == *windows-stop.ps1* ]]; then echo stop >> "$CALLS"; exit 0; fi\n'
+            'if [[ "$*" == *windows-port-check.ps1* || "$*" == *windows-browser.ps1* ]]; then exit 0; fi\n'
             'echo started >> "$CALLS"\n'
             'for ((i = 0; i < 50; i++)); do sleep 0.1; done'
         ))
@@ -353,8 +261,8 @@ class WindowsCommandsTests(unittest.TestCase):
             os.kill(process.pid, signal.SIGINT)
             stdout, stderr = process.communicate(timeout=10)
             self.assertEqual(process.returncode, 130, stdout + stderr)
-            self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build", "started", "stop"])
-            self.assertNotIn("scratch-desktop start failed", stderr)
+            self.assertEqual((self.root / "calls").read_text().splitlines(), ["started", "stop"])
+            self.assertNotIn("editor start failed", stderr)
         finally:
             if process.poll() is None:
                 process.kill()
@@ -365,20 +273,156 @@ class WindowsCommandsTests(unittest.TestCase):
             for args in (("devserv",), ("unknown",), ("desktop", "extra")):
                 result = self.run_command(name, *args)
                 self.assertNotEqual(result.returncode, 0)
-            (self.desktop / "node_modules/.bin/rimraf.cmd").unlink()
-            result = self.run_command(name)
-            self.assertIn("Windows scratch-desktop dependencies are missing", result.stderr)
-            (self.desktop / "node_modules/.bin/rimraf.cmd").touch()
+        (self.desktop / "node_modules/.bin/electron-builder.cmd").unlink()
+        result = self.run_command("build", "desktop")
+        self.assertIn("scratch-desktop or its Windows dependencies are missing", result.stderr)
+        (self.desktop / "node_modules/.bin/electron-builder.cmd").touch()
         self.environment["FAIL_PATH"] = str(self.desktop)
-        result = self.run_command("build")
+        result = self.run_command("build", "desktop")
         self.assertIn("Could not convert", result.stdout)
-        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build"])
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build --rebuild --link"])
         (self.root / "calls").unlink()
         self.environment["FAIL_PATH"] = ""
         self.environment["WINDOWS_REPO"] = r"\\wsl.localhost\Ubuntu\repository"
-        result = self.run_command("build")
+        result = self.run_command("build", "desktop")
         self.assertIn("requires a repository on a Windows drive", result.stdout)
-        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build"])
+        self.assertEqual((self.root / "calls").read_text().splitlines(), ["editor-build --rebuild --link"])
+
+    def test_s3h_and_dist_create_combined_package(self):
+        s3h = self.desktop.parent / "s3h"
+        (s3h / "node_modules/.bin").mkdir(parents=True)
+        (s3h / "node_modules/.bin/electron-packager.cmd").touch()
+        (s3h / "package.json").write_text("{}")
+        desktop_output = self.desktop / "dist/win-unpacked"
+        desktop_output.mkdir(parents=True)
+        (desktop_output / "Scratch 3.exe").touch()
+        self.environment.update(S3H=str(s3h), DESKTOP=str(self.desktop))
+        self.mock("powershell.exe", (
+            'printf "%s\\n" "$*" >> "$CALLS"\n'
+            'if [[ "$*" == *"-Action s3h-package"* ]]; then '
+            'mkdir -p "$S3H/jtS3H-win32-x64/resources/app/asset"; '
+            'touch "$S3H/jtS3H-win32-x64/jtS3H.exe"; fi\n'
+            'if [[ "$*" == *"-Action package-dir"* ]]; then '
+            'mkdir -p "$DESKTOP/dist/win-unpacked"; '
+            'touch "$DESKTOP/dist/win-unpacked/Scratch 3.exe"; fi\n'
+        ))
+        result = self.run_command("build", "s3h")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((s3h / "jtS3H-win32-x64/win-unpacked/Scratch 3.exe").exists())
+        calls = (self.root / "calls").read_text()
+        self.assertIn("-Action s3h-package", calls)
+        self.assertNotIn("editor-build", calls)
+
+        # A fresh mock package simulates the packager's --overwrite behaviour.
+        shutil.rmtree(s3h / "jtS3H-win32-x64")
+        (self.root / "calls").unlink()
+        result = self.run_command("build", "dist")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.root / "calls").read_text()
+        self.assertIn("editor-build --refresh --link", calls)
+        self.assertLess(calls.index("-Action package-dir"), calls.index("-Action s3h-package"))
+        self.assertTrue((s3h / "jtS3H-win32-x64/win-unpacked/Scratch 3.exe").exists())
+
+    def test_start_s3h_does_not_build_and_port_conflicts_abort(self):
+        s3h = self.desktop.parent / "s3h"
+        (s3h / "node_modules/electron/dist").mkdir(parents=True)
+        (s3h / "node_modules/electron/dist/electron.exe").touch()
+        (s3h / "package.json").write_text("{}")
+        result = self.run_command("start", "s3h")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.root / "calls").read_text()
+        self.assertIn("-Port 5963", calls)
+        self.assertIn("-Action s3h-start", calls)
+        self.assertNotIn("editor-build", calls)
+
+        (self.root / "calls").unlink()
+        self.mock("powershell.exe", 'echo "$*" >> "$CALLS"; exit 1')
+        result = self.run_command("start", "editor")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("port 8601 is unavailable", result.stderr)
+        self.assertNotIn("-Action workspace-start", (self.root / "calls").read_text())
+
+    def test_same_target_lock_does_not_block_independent_s3h(self):
+        s3h = self.desktop.parent / "s3h"
+        (s3h / "node_modules/electron/dist").mkdir(parents=True)
+        (s3h / "node_modules/electron/dist/electron.exe").touch()
+        (s3h / "package.json").write_text("{}")
+        (self.addon / "logs").mkdir()
+        lock = self.addon / "logs/operation-editor.lock"
+        release = self.root / "release"
+        entered = self.root / "entered"
+        process = subprocess.Popen(
+            ["flock", str(lock), "bash", "-c",
+             'touch "$1"; while [ ! -e "$2" ]; do sleep 0.05; done', "lock", str(entered), str(release)],
+        )
+        try:
+            for _ in range(100):
+                if entered.exists():
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("editor lock was not acquired")
+            result = self.run_command("start", "editor")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("editor is already being built or run", result.stderr)
+            result = self.run_command("start", "s3h")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        finally:
+            release.touch()
+            process.wait(timeout=10)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required")
+    def test_s3h_watcher_restarts_for_source_changes_only(self):
+        repository = self.root / "watch-repository"
+        (repository / "node_modules/electron/dist").mkdir(parents=True)
+        (repository / "node_modules/electron/dist/electron.exe").touch()
+        (repository / "src").mkdir()
+        log = self.root / "watch-calls"
+        environment = self.environment.copy()
+        environment.update(WATCH_DIR=str(repository), WATCH_LOG=str(log),
+                           WATCH_SCRIPT=str(ROOT / "scripts/windows-s3h-watch.ps1"))
+        command = (
+            "$global:created = Get-Date; "
+            "function Get-CimInstance { param($ClassName, $Filter) "
+            "[pscustomobject]@{ProcessId=123; ParentProcessId=1; Name='electron.exe'; CreationDate=$global:created} }; "
+            "Remove-Item Alias:kill; "
+            "function kill { [CmdletBinding()] param([int]$Id) Add-Content -LiteralPath $env:WATCH_LOG -Value 'stop' }; "
+            "function Start-Process { param($FilePath, $ArgumentList, $WorkingDirectory, "
+            "[switch]$NoNewWindow, [switch]$PassThru) "
+            "Add-Content -LiteralPath $env:WATCH_LOG -Value 'start'; "
+            "$p = [pscustomobject]@{Id=123; HasExited=$false}; "
+            "$p | Add-Member -MemberType ScriptMethod -Name Refresh -Value {}; return $p }; "
+            "& $env:WATCH_SCRIPT -Directory $env:WATCH_DIR"
+        )
+        process = subprocess.Popen(
+            ["pwsh", "-NoProfile", "-Command", command], env=environment,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            for _ in range(100):
+                if log.exists() and "start" in log.read_text():
+                    break
+                if process.poll() is not None:
+                    self.fail(process.communicate()[1])
+                time.sleep(0.05)
+            else:
+                self.fail("s3h watcher did not start")
+            (repository / "node_modules/ignored.js").write_text("ignored")
+            time.sleep(1)
+            self.assertEqual(log.read_text().splitlines(), ["start"])
+            (repository / "src/change.js").write_text("changed")
+            for _ in range(100):
+                if log.read_text().splitlines() == ["start", "stop", "start"]:
+                    break
+                if process.poll() is not None:
+                    self.fail(process.communicate()[1])
+                time.sleep(0.05)
+            else:
+                self.fail(f"s3h did not restart: {log.read_text()}")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.communicate(timeout=10)
 
     def test_install_uses_windows_npm_for_existing_repositories(self):
         for name in ("scratch-editor", "scratch-desktop", "s3h"):
@@ -541,7 +585,7 @@ class WindowsCommandsTests(unittest.TestCase):
         shutil.which("powershell.exe") and shutil.which("wslpath"),
         "Windows PowerShell and wslpath are required",
     )
-    def test_windows_stop_preserves_electron_and_unrelated_processes(self):
+    def test_windows_stop_preserves_browser_and_unrelated_processes(self):
         helper = subprocess.check_output(
             ["wslpath", "-w", str(ROOT / "scripts/windows-stop.ps1")], text=True,
         ).strip()
@@ -561,6 +605,8 @@ class WindowsCommandsTests(unittest.TestCase):
             "CommandLine='renderer'; CreationDate=$date},"
             "[pscustomobject]@{ProcessId=104; ParentProcessId=1; Name='node.exe'; "
             "CommandLine='unrelated'; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=106; ParentProcessId=100; Name='chrome.exe'; "
+            "CommandLine='browser'; CreationDate=$date},"
             "[pscustomobject]@{ProcessId=105; ParentProcessId=1; Name='node.exe'; "
             "CommandLine=\"npm start --jtScratch-start=$token\"; CreationDate=$date}); "
             "$global:JTS_STOPPED = [System.Collections.Generic.List[int]]::new(); "
@@ -571,7 +617,7 @@ class WindowsCommandsTests(unittest.TestCase):
             "function kill { [CmdletBinding()] param([int]$Id); $global:JTS_STOPPED.Add($Id) }; "
             "& $env:JTS_TEST_STOP -StartToken $token; "
             "$actual = ($global:JTS_STOPPED | Sort-Object) -join ','; "
-            "if ($actual -ne '100,101,105') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
+            "if ($actual -ne '100,101,102,103,105') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
         )
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],

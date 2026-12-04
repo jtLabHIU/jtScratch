@@ -16,14 +16,16 @@
 - `scripts/jtscratch` は `jtScratch` の小文字エイリアスです。
 - `scripts/install` はリポジトリ、Node.js/nvm、OS依存パッケージを準備します。
 - `scripts/activate` は `.nvmrc` に指定されたNode.jsを有効化し、対話シェルを起動します。
-- `scripts/build` はローカル `scratch-editor` を反映してWindows版 `scratch-desktop` の配布物をビルドします。
-- `scripts/build-linked` は `build` の互換エイリアスです。
-- `scripts/build-editor.sh` はローカルGUIをビルドしてDesktopにリンクします。
-- `scripts/start` はローカルGUIをビルドしてWindows版 `scratch-desktop` の開発サーバーを起動します。
+- `scripts/build` はeditor、s3h、Desktop、配布物を対象にビルドします。
+- `scripts/build-linked` は `build desktop` の互換エイリアスです。
+- `scripts/build-editor.sh` はGUIと指定された関連workspaceをビルドし、必要に応じてDesktopにリンクします。
+- `scripts/start` はeditor、s3h、Desktopを対象に開発用の実行を開始します。
+- `scripts/operation-locks.sh` は対象ごとの同時実行を制限します。
+- Windows側の起動、変更監視、ブラウザ表示、プロセス停止には `scripts/` 内のPowerShellを使用します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
 
-内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。`s3h` は対応を保留しており、現在はインストールしません。
+内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。`s3h` の取得と依存関係は現在インストーラーでは準備しません。
 
 - `repos/scratch-editor`: https://github.com/jtLabHIU/scratch-editor.git
 - `repos/scratch-desktop`: https://github.com/jtLabHIU/scratch-desktop.git
@@ -36,19 +38,20 @@
 Windows側での実行を優先し、Ubuntu側での実行方法や依存関係の扱いは後で検討します。
 
 - Windows側のNode.jsでの動作を基本とし、Ubuntu側での動作も将来的に可能にします。
-- `build` と `start` は、オプションなしの場合にWindows側の処理を実行します。`desktop` オプションはデフォルトのWindows側処理に不要とします。
-- `build` と `start` に `devserv` オプションを指定した場合は、Ubuntu側の開発サーバーを起動します。このUbuntu側の対応は後で検討します。
+- `build` と `start` は、対象を指定しない場合はeditorを対象とします。
 - 基本的な処理は極力Bashで行い、Windows PowerShellは必要な場合に限って使用します。
-- `jtScratch start` のCtrl+Cでは、その起動に属するWindows側の開発サーバーを停止します。Scratchのウィンドウは保存確認なしで閉じる場合があるため、事前にプロジェクトを保存します。ウィンドウが残った場合は手動で閉じます。Electronのプロセス出力はターミナルへ転送します。
+- Ctrl+Cでは、その起動に属するWindows側のプロセスだけを停止します。Scratchのウィンドウは保存確認なしで閉じる場合があるため、事前にプロジェクトを保存します。Electronのプロセス出力はターミナルへ転送します。
 
 ```sh
-# コマンド構成（devserv は未実装）
-jtScratch build          # ローカルscratch-editorを反映してWindows向け配布物をビルド
-jtScratch build-linked   # buildの互換エイリアス
-jtScratch start          # ローカルscratch-editorを反映して開発サーバーを起動
-jtScratch start --rebuild # GUIを強制的に再ビルドして起動
-jtScratch build devserv  # Ubuntu側の開発サーバー
-jtScratch start devserv  # Ubuntu側の開発サーバー
+# コマンド構成
+jtScratch build [editor] [--rebuild|--refresh]
+jtScratch build desktop [--refresh]
+jtScratch build s3h
+jtScratch build dist
+jtScratch build-linked   # build desktopの互換エイリアス
+jtScratch start [editor] [--rebuild|--refresh]
+jtScratch start s3h
+jtScratch start desktop
 ```
 
 ## 作業前の確認
@@ -69,22 +72,16 @@ jtScratch install [--no-clone] [<absolute-path-to-jtScratchRepos>]
 # 環境を有効化し、アドオンディレクトリで対話シェルを開く
 jtScratch activate
 
-# ローカルscratch-editorを反映してWindows版scratch-desktopの配布物をビルド
-jtScratch build
-
-# 互換エイリアス
-jtScratch build desktop
-
-# 互換エイリアス
+# editor、Desktop、s3hと配布物のビルド
+jtScratch build [editor] [--rebuild|--refresh]
+jtScratch build desktop [--refresh]
+jtScratch build s3h
+jtScratch build dist
 jtScratch build-linked
 
-# Windows版scratch-desktopを開発サーバーで起動
-jtScratch start
-
-# GUIを強制的に再ビルドして起動
-jtScratch start --rebuild
-
-# 互換エイリアス
+# editor、s3h、Desktopの起動
+jtScratch start [editor] [--rebuild|--refresh]
+jtScratch start s3h
 jtScratch start desktop
 
 # 環境の無効化
@@ -150,20 +147,22 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - `--no-clone` でリポジトリやNode.jsバージョン情報が不足している場合も、ユーザーに未準備の状態を案内したうえで有効化済みの対話Bashを起動します。Node.jsバージョンを特定できない場合は切り替えません。
   この案内では、インストール仕様に従った `jtScratch install` のコマンド例を目立つ形で示し、ユーザーに実行を促します。
 - その他のエラーで必要な環境を有効化できない場合は、有効化済みとはせず、ユーザーに原因と対処を案内します。
-- Windowsでは、Node.jsの準備とDesktopビルドが完了したリポジトリとバージョンを記録し、記録がない場合や指定バージョン・リポジトリが変わった場合は、有効化時に環境と依存関係を準備し直してDesktopをビルドします。`node_modules` は削除せず、Windows npmの `install` と `rebuild --foreground-scripts` を使用しますが、内部の手動変更は上書きされる場合があります。途中で失敗した場合は記録せず、有効化しません。
-- この自動処理はフォーク元の取得・マージやjtS3Hのビルドを行いません。Node.jsの指定が変わらないソース更新を配布物へ反映する場合は `jtScratch build` を実行します。
+- Windowsでは、Node.jsの準備とDesktopビルドが完了したリポジトリとバージョンを記録し、記録がない場合や指定バージョン・リポジトリが変わった場合は、有効化時に環境と依存関係を準備し直して `build desktop --refresh` を実行します。`node_modules` は削除せず、Windows npmの `install` と `rebuild --foreground-scripts` を使用しますが、内部の手動変更は上書きされる場合があります。途中で失敗した場合は記録せず、有効化しません。
+- この自動処理はフォーク元の取得・マージやjtS3Hのビルドを行いません。Node.jsの指定が変わらないソース更新を配布物へ反映する場合は `jtScratch build dist` を実行します。
 - 呼び出し元を識別するためにアドオン管理外のファイルを変更する必要がある場合は、変更前にユーザーに確認します。
 - `jtScratch activate deactivate` または `jtScratch activate --deactivate` では、Linux側のNode.jsをnvmのデフォルトバージョンに戻します。Windows側のNode.jsバージョンは変更しなくても構いません。
 - 有効化または無効化の最後に対話Bashを起動し、カレントディレクトリをアドオンディレクトリにします。
 
 ## ビルド仕様（現行実装）
 
-- `jtScratch build` はWindows npmでscratch-editorの必要なworkspaceとGUI配布物をビルドし、GUIをscratch-desktopにリンクします。その後Desktopをクリーン、メディア取得、productionモードでコンパイルし、Windows向けのNSIS x64パッケージを公開せずにビルドします。Wineは使用しません。
-- `jtScratch build-linked` は `jtScratch build` の互換エイリアスです。GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。
-- `jtScratch start` はローカルGUIのビルド入力、npmのインストール記録、Windowsのビルド環境、GUI成果物とDesktopのリンクを確認し、変更時にビルド・リンクしてから開発サーバーとElectronアプリケーションを起動します。npmのインストール記録がない場合は毎回ビルドします。`node_modules` 内やGit無視対象ファイルの手動変更後は `--rebuild` を指定します。Desktop自身は起動時に毎回コンパイルし、成果物が不足している場合はメディアを取得します。
-- `desktop` は互換エイリアスです。`devserv` は未実装でエラーを返します。Bashが処理を制御し、Windows npmの実行にPowerShellを使用します。
+- `jtScratch build [editor]` はGUIをビルドし、`--rebuild` はVMも、`--refresh` は関連workspaceもビルドします。
+- `jtScratch start [editor]` はwebpackによるGUIのコンパイルを使い、外部ブラウザを開きます。`--rebuild` と `--refresh` は起動前にVMまたは関連workspaceをビルドします。
+- `jtScratch build desktop` はVM・GUIをビルドしてDesktopにリンクし、Desktopをコンパイルします。`--refresh` では関連workspaceもビルドします。`jtScratch start desktop` は毎回 `build desktop` を実行します。`build-linked` は `build desktop` の互換エイリアスです。
+- `jtScratch build s3h` は既存のDesktop `dist/win-unpacked` とs3hを合わせ、`jtScratch build dist` はDesktopも作り直したうえで配布ディレクトリを生成します。既存の `s3h/jtS3H-win32-x64` は上書きされます。
+- `jtScratch start s3h` はElectronでソースを直接実行し、変更時に自動再起動します。editorとs3hは別々に起動します。
+- GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。s3hの依存関係は事前に別途準備します。
+- Bashが処理を制御し、Windows npmや変更監視にPowerShellを使用します。
 - ビルドログはリポジトリごとに `logs/build_<repository-name>.log` へ保存し、ビルドのたびに同じファイルを上書きします。
-- `s3h` のビルドは今後の課題とし、現時点では実行しません。
 
 ## ビルドと検証
 
@@ -209,6 +208,152 @@ git --no-pager diff
 環境準備や実ビルドは副作用が大きいため、リポジトリ取得、sudoによるAPT、nvm、npm、Wine設定を自動実行しません。
 動作確認が必要な場合は、既に準備済みのシェルとリポジトリを使用し、実行内容と副作用を事前に説明します。
 実行した場合も、外部リポジトリのソースや依存関係をこのアドオンの作業ディレクトリへ無断で変更しません。
+
+## buildとstartに関する方針・検証記録
+### 基本方針
+- monorepo移行の動作確認を中心とした現行のコマンド体系から、
+  今後のjtScratch開発のしやすさを重視した体系に変更する。
+  以下は基本方針です。検証状況と実環境で未確認の項目も記録しています。
+- ETROBO_OSをチェックし、動作については各動作プラットフォーム向けに絞る。
+  例えばWindowsではWindowsでの動作に絞って考えればよい。
+  実際には現状s3hがWindows専用なので、実質Windows専用である。
+
+- `jtScratch build` は対象を指定し、開発用の個別ビルドと配布パッケージの生成を分ける。
+  - `jtScratch build [editor]` ... scratch-editorをビルドする
+  - `jtScratch build s3h`      ... s3hをビルドする
+  - `jtScratch build desktop`  ... scratch-desktopをビルドする
+  - `jtScratch build dist`     ... s3hを含めた配布パッケージを生成する
+  - `build s3h` は既存のDesktop成果物を同梱し、`build dist` はDesktopも作り直して同梱する。
+    s3hの既存出力は上書きする。Windowsからアクセスできるディレクトリでビルドを実行する。
+
+- それ以外の開発中は、基本`jtScratch start`を呼び出すことによって
+  scratch-editorは開発サーバで、s3hは開発用に動作するようにする。
+  必要に応じて対応するbuildを呼び出す。
+  - `jtScratch start [editor]`  ... scratch-editorの開発サーバを起動する
+  - `jtScratch start s3h`       ... s3hの開発サーバを起動する
+  - `jtScratch start desktop`   ... 配布パッケージのビルド前などにDesktopの動作を確認する
+
+- editorはブラウザで利用し、editorとs3hは別々に起動する。
+  互いに自動で起動・再起動せず、片方の起動・再起動はもう片方に干渉しない。
+  起動・再起動の順序にかかわらず接続・再接続できるよう、実装時に工夫する。
+- s3hとの切断後、Meshのホスト・参加状態と受信済みセンサー値は破棄する。
+  WebSocketは自動で再接続するが、Meshのホスト・参加ブロックは再実行する。
+- `jtScratch start s3h` は `build s3h` を呼び出さず、s3hのソースを直接実行する。
+  ソース変更時はs3hを自動で再起動する。
+- editor開発サーバー起動時はブラウザを自動で開く。VS Code内ではなく外部ブラウザを使い、
+  可能であれば別ウィンドウで開く。Chromeでは `--new-window` を利用できる。
+- `jtScratch build desktop` はVMとGUIを毎回強制ビルドし、GUIをDesktopにリンクして
+  Desktopをビルドする。VM・GUI以外の関連workspaceの強制ビルドや配布パッケージの生成は行わない。
+  `--refresh` を指定した場合は、editorの `--refresh` と同じ関連workspaceも強制ビルドする。
+- `jtScratch start desktop` は `build desktop` を呼び出してから起動する。
+  起動後のソース変更の自動反映は求めず、変更を反映する場合は再起動する。
+- Node.jsの更新時に有効化処理が行う配布ビルドは、`jtScratch build desktop --refresh` に変更する。
+  依存関係の準備と再ビルドは引き続き行い、配布パッケージの生成は行わない。
+- editorとDesktopは通常同時に起動しない。使用するポートが既に使われている場合は、
+  競合を知らせ、他のプロセスを停止せずに起動を中止する。
+- 開発サーバー起動中は、webpackの自動ビルドとs3hの自動再起動を除いて、
+  同じ対象の重複起動やビルドを行わない。
+  別の対象は起動できるようにし、editorとs3hを別々に起動できるようにする。
+- ビルド要否のための変更検出は行わず、各コマンドとオプションに従ってビルドする。
+- ビルドや起動に失敗した場合は、失敗した対象、原因、確認先を通知する。
+  開発サーバーのコンパイルエラーは通知し、修正できるよう監視を続ける。
+- Ctrl+Cでは、そのコマンドが起動したサーバー、Electron、監視プロセスだけを停止する。
+  別に起動したeditor・s3hや既存のブラウザは停止しない。Windows側の停止方法は実装時に検証する。
+- 主にGUIとVMを編集することを想定し、変更を可能な限り自動で反映する。
+- 開発サーバーの自動再読み込み時に、Scratch上で編集中の未保存プロジェクトの
+  保持は求めない。
+- 普段の開発ではstorage・render・svg-rendererの成果物は変更されない前提とし、
+  これらを変更した場合の再ビルド方法と制約は、実装時にREADMEへ記載する。
+- 通常の `jtScratch build editor` と `jtScratch start editor` では、
+  VMの変更検出やビルドを行わない。`build editor` はGUIをビルドし、
+  `start editor` は `build editor` を呼び出さず、開発サーバー自身のコンパイルに任せる。
+- VM・関連workspaceの成果物が不足・古い場合も、その状態のまま使用してよいものとし、
+  それを理由とする追加のビルドや起動前の確認は行わない。
+  必要に応じて `--rebuild` または `--refresh` を使用する。
+  成果物不足などでビルドや起動が失敗した場合はエラーを通知する。
+- `jtScratch build editor` と `jtScratch start editor` に `--rebuild` と
+  `--refresh` を設ける。`--rebuild` はVMとGUIを強制的に更新し、
+  `--refresh` は関連workspaceも含めて強制ビルドする。いずれも開発サーバー起動時のGUIは、
+  サーバー自身によるコンパイルで更新する。
+- `--refresh` はビルドのやり直しであり、依存パッケージの再インストールや
+  `node_modules` の削除は行わない。
+- `--refresh` では `task-herder`、`scratch-storage`、`scratch-svg-renderer`、
+  `scratch-paint`、`scratch-render`、`scratch-vm` の順にビルドし、最後にGUIを更新する。
+  `scratch-media-lib-scripts` は対象に含めない。各workspaceのビルドは `dist/` などの
+  生成物を削除・再生成する場合がある。
+- 起動・再読み込み・停止とeditor・s3hの連携は実環境でも検証する。
+
+### 方針と検証状況
+
+#### editor
+- 【解決済】GUIの事前ビルドなしでの開発サーバー起動について。
+  - GUIの一時コピーから `dist/` と `build/` を除き、既存の依存関係と他workspaceの
+    成果物を使ってWindowsの `npm start` を実行したところ、webpackが正常にコンパイルした。
+    ブラウザではエディタ表示、タブ切替、移動ブロックによるスプライトの移動を確認した。
+  - 元のGUIの `dist/` は残したままのため、共有依存関係を介した間接的な参照の有無までは
+    確認していない。また、他workspaceの成果物が不足している場合は未検証。
+    GUIの `prepare` で生成されたファイルは一時コピーに含めた。
+- 【解決済】VM・関連workspaceの成果物が不足・古い場合は、その状態のまま使用する方針。
+  - GUIのwebpack設定による依存解決では、VMとrenderは `src/index.js`、
+    storageは `dist/web/scratch-storage.js` が選択された。
+  - GUIのwebpack設定はVMの `dist/web/extension-worker.js` やstorageの
+    `dist/web` 内のworkerもコピーする。不足・古い場合の各機能への影響は十分に検証していない。
+  - GUIとVMの一時コピーからビルド成果物を除き、GUIからのVM参照を一時コピーに向けて
+    Windows開発サーバーを起動した。webpackは正常にコンパイルし、VMのworkerへの要求は
+    404だったが、ブラウザで移動ブロックの実行とjtMesh・jtTelloのブロック表示を確認した。
+    他workspaceの成果物と共有依存関係は既存環境を使用したため、間接的な参照は未検証。
+  - jtS3Hへの接続はできず、jtMeshの処理でエラーが発生した。jtS3Hとの連携や
+    Tello実機の動作、外部拡張機能は確認していない。
+- 【解決済】開発サーバー起動中にGUI・VMの実ファイルの変更が検出・反映されるか。
+  - VMの組み込み拡張であるjtMesh・jtTelloはVMのソースから読み込まれる。
+  - Windows上のGUI・VMの一時コピーで開発サーバーを起動し、起動中にGUIのソースを
+    編集すると、再コンパイルされてブラウザのタイトル変更が自動的に反映された。
+  - VMの移動ブロックの処理を一時的に変更すると、再コンパイルとブラウザの再読み込みが
+    自動的に行われ、10歩のブロックの移動量が10から20になった。VMの事前ビルドは行っていない。
+    元のリポジトリのファイルは変更しておらず、他の種類の変更は未検証。
+- 【解決済】通常の `build editor` と `start editor` ではVMの変更検出・ビルドを行わない方針。
+  - 変更のないVMのWindows npmビルドは2回とも約22秒かかった。通常のビルドの実測であり、
+    監視中の再ビルド時間ではない。
+  - GitでVM内の追跡済み・非無視の未追跡592ファイルを列挙し、内容のハッシュを計算すると、
+    2回とも約4.1秒かかった。依存関係・環境や成果物の検証時間は含まない。
+    一時Gitリポジトリでは、時刻を戻した内容変更、未追跡ファイルの追加、削除を検出でき、
+    コミットだけでは同じ内容のハッシュが変わらないことも確認した。
+    この試行はビルド省略の実装ではない。
+- 【解決済】`--refresh` でビルドする関連workspaceの範囲と順序。
+  - storageはtask-herderに依存し、paint・render・VMはsvg-rendererに依存する。
+    VMのビルド設定はstorage・render・svg-rendererの成果物をコピーする。
+    この順序は現行の `build-editor.sh` と同じだが、新体系での実行は未検証。
+  - `scratch-media-lib-scripts` は別のworkspaceだが、GUIの依存関係には含まれず、
+    現行の `build-editor.sh` でもビルドしていないため、対象には含めない。
+- 【解決済】自動再読み込み時のScratch上の未保存プロジェクトの保持は求めない。
+  - 上記のVM変更ではホット更新できずブラウザが再読み込みされ、未保存のプロジェクト名と
+    配置したブロックが初期状態に戻った。変更の種類による違いは未検証。
+- 【解決済】editor開発サーバー起動時は外部ブラウザを自動で開く。
+  - Windowsの既定ブラウザがChromeの環境で、PowerShellからChromeに `--new-window` と
+    ローカルのテストページのURLを指定したところ、既存のChromeウィンドウとは別の
+    ウィンドウでページが開くことを確認した。テスト用ウィンドウのみ終了した。
+  - webpack-dev-serverには既定ブラウザを開くオプションがあるが、このオプション経由の
+    別ウィンドウ起動、editor開発サーバーとの連携、Chrome以外のブラウザは未検証。
+
+#### s3h・Desktop
+- 【解決済】s3hのソース変更時はs3hを自動再起動し、editorには干渉しない。
+  - 現行のs3hはwebpackではなくElectronで直接動作するため、変更監視と再起動が必要。
+    変更監視と再起動は模擬プロセスで検証したが、実環境では未検証。
+- 【解決済】Desktop起動時は毎回VM・GUIとDesktopをビルドする。
+  起動後の変更の自動反映は求めず、再起動で反映する。
+  - Windowsで `start desktop` のビルド・起動とCtrl+Cによる停止を確認した。
+- 【方針決定】editorとs3hは起動・再起動の順序にかかわらず接続・再接続できるようにする。
+  - VMの通信処理に再接続とMesh状態の破棄を実装し、模擬WebSocketで検証した。
+  - Windowsでeditor起動中にs3hを停止・再起動し、WebSocketの再接続を確認した。
+    Meshのホスト・参加操作や実機の動作は未検証。
+
+#### 共通
+- 【方針決定】ビルド判定、失敗通知、Ctrl+Cで停止するプロセスの範囲は基本方針に従う。
+  Windows側ではテスト用親子プロセスと、editor・s3h・Desktopの停止を確認した。
+- Windowsで `build dist` と `build s3h` が成功し、s3h配布フォルダー内のDesktop実行ファイルと
+  アセットのコピーを確認した。配布物の実行は未検証。
+- 【方針決定】Node.js更新時の有効化処理では、配布ビルドの代わりに
+  `jtScratch build desktop --refresh` を実行する。
 
 ## テンプレートとしての利用ルール
 

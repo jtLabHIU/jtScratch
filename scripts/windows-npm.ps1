@@ -3,14 +3,17 @@ param (
     [Parameter(Mandatory = $true)]
     [string]$Directory,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('install', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'start',
-        'workspace-build', 'gui-clean', 'gui-dist', 'gui-register', 'gui-link', 'build-info')]
+    [ValidateSet('install', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
+        's3h-package', 'start', 'workspace-start', 's3h-start', 'workspace-build', 'gui-clean', 'gui-dist',
+        'gui-register', 'gui-link', 'build-info')]
     [string]$Action,
     [ValidateSet('@scratch/task-herder', '@scratch/scratch-storage', '@scratch/scratch-svg-renderer',
-        '@scratch/scratch-paint', '@scratch/scratch-render', '@scratch/scratch-vm')]
+        '@scratch/scratch-paint', '@scratch/scratch-render', '@scratch/scratch-vm', '@scratch/scratch-gui')]
     [string]$Workspace,
     [ValidatePattern('^jtScratch-start-[a-zA-Z0-9]+$')]
-    [string]$StartToken
+    [string]$StartToken,
+    [ValidateRange(1, 65535)]
+    [int]$Port = 8601
 )
 
 $ErrorActionPreference = 'Stop'
@@ -73,14 +76,20 @@ try {
             if ($StartToken) { @('start', '--', "--jtScratch-start=$StartToken") }
             else { @('start') }
         }
+        'workspace-start' {
+            if (-not $Workspace) { throw 'A workspace is required for workspace-start.' }
+            @('run', 'start', '--workspace', $Workspace)
+        }
+        's3h-start' { @('run', 'devserv') }
     })
     Push-Location -LiteralPath $Directory
     try {
         if ($Action -eq 'compile') {
             $env:NODE_ENV = 'production'
         }
-        elseif ($Action -eq 'start') {
+        elseif ($Action -eq 'start' -or $Action -eq 'workspace-start' -or $Action -eq 's3h-start') {
             $env:NODE_ENV = 'development'
+            if ($Action -ne 's3h-start') { $env:PORT = [string]$Port }
         }
         # Avoid replacing a global GUI package or link owned by another checkout.
         if ($Action -eq 'gui-register') {
@@ -100,6 +109,16 @@ try {
         }
         if ($Action -eq 'package') {
             & (Join-Path $Directory 'node_modules\.bin\electron-builder.cmd') --win nsis --x64 --publish never
+        }
+        elseif ($Action -eq 'package-dir') {
+            & (Join-Path $Directory 'node_modules\.bin\electron-builder.cmd') --win --dir --x64 --publish never
+        }
+        elseif ($Action -eq 's3h-package') {
+            & (Join-Path $Directory 'node_modules\.bin\electron-packager.cmd') $Directory jtS3H `
+                --platform=win32 --arch=x64 --out $Directory --overwrite
+        }
+        elseif ($Action -eq 's3h-start') {
+            & (Join-Path $PSScriptRoot 'windows-s3h-watch.ps1') -Directory $Directory
         }
         else {
             & $npm.Source @npmArgs

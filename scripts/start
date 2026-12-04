@@ -1,93 +1,111 @@
 #!/usr/bin/env bash
-# etrobo environment addon subcommand: jtScratch starter
+# Start the selected jtScratch development target.
 addon_name="jtScratch"
-subcommand="start"
-# Copyright (c) 2026 jtLab, Hokkaido Information University
-# by TANAHASHI, Jiro(aka jtFuruhata) <jt@do-johodai.ac.jp>
-# Released under the MIT license
-# https://opensource.org/licenses/mit-license.php
-
 addon_dir="$ETROBO_ADDON/$addon_name"
 ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/start)"
-
-# Validate the requested target before starting anything.
+usage="usage: jtScratch start [editor|s3h|desktop] [--rebuild|--refresh]"
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch start [desktop] [--rebuild] | jtScratch start devserv"
+    echo "$usage"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
 fi
 
-# Accept the compatibility target and an explicit editor rebuild.
-unset start_target rebuild_editor
+unset target mode
 for argument in "$@"; do
-    if [ "$argument" == "desktop" ] && [ -z "$start_target" ]; then
-        start_target="desktop"
-    elif [ "$argument" == "--rebuild" ] && [ -z "$rebuild_editor" ]; then
-        rebuild_editor="rebuild"
-    elif [ "$argument" == "devserv" ] && [ "$#" == "1" ]; then
-        echo "Error: Ubuntu devserv support is not implemented yet." >&2
-        exit 1
-    else
-        echo "Error: Invalid start arguments. Use: jtScratch start [desktop] [--rebuild]" >&2
-        exit 1
-    fi
+    case "$argument" in
+        editor|s3h|desktop)
+            if [ -n "$target" ]; then echo "Error: Specify one start target. $usage" >&2; exit 1; fi
+            target="$argument"
+            ;;
+        --rebuild|--refresh)
+            if [ -n "$mode" ]; then echo "Error: Specify one rebuild option. $usage" >&2; exit 1; fi
+            mode="$argument"
+            ;;
+        *)
+            echo "Error: Invalid start argument: $argument. $usage" >&2
+            exit 1
+            ;;
+    esac
 done
-
+target="${target:-editor}"
+if [ "$target" != "editor" ] && [ -n "$mode" ]; then
+    echo "Error: Rebuild options apply only to start editor." >&2
+    exit 1
+fi
 if [ -z "$ETROBO_OS" ]; then
     echo "Error: etrobo environment not detected. Run jtScratch activate first." >&2
     exit 1
 fi
 if [ "$ETROBO_OS" != "win" ]; then
-    echo "Error: Scratch Desktop start is only available on Windows." >&2
-    exit 1
-fi
-
-echo "Preparing Scratch Desktop; checking the editor build may take some time..."
-
-# Check the Windows desktop repository and npm dependencies.
-desktop_dir="$addon_dir/repos/scratch-desktop"
-if [ ! -f "$desktop_dir/package.json" ]; then
-    echo "Error: scratch-desktop repository not found at $desktop_dir. Run jtScratch install first." >&2
-    exit 1
-fi
-if [ ! -f "$desktop_dir/node_modules/.bin/rimraf.cmd" ] || [ ! -f "$desktop_dir/node_modules/.bin/electron-builder.cmd" ]; then
-    echo "Error: Windows scratch-desktop dependencies are missing. Run jtScratch install first." >&2
-    exit 1
-fi
-if [ ! -f "$addon_dir/scripts/windows-npm.sh" ]; then
-    echo "Error: Windows npm helper not found: $addon_dir/scripts/windows-npm.sh" >&2
-    exit 1
-fi
-. "$addon_dir/scripts/windows-npm.sh"
-
-# Rebuild the editor when its inputs or output have changed.
-editor_args=(--if-needed)
-if [ -n "$rebuild_editor" ]; then
-    editor_args=()
-fi
-if ! bash "$addon_dir/scripts/build-editor.sh" "${editor_args[@]}"; then
-    echo "Error: scratch-editor build failed; the Electron application was not started." >&2
-    exit 1
-fi
-
-# Fetch assets for a fresh checkout; npm start compiles the Desktop itself.
-if [ ! -f "$desktop_dir/dist/main/main.js" ] || [ ! -f "$desktop_dir/dist/renderer/index.html" ]; then
-    echo "scratch-desktop build output is missing. Fetching assets before starting..."
-    if ! windows_npm "$desktop_dir" fetch; then
-        echo "Error: scratch-desktop asset fetch failed; the Electron application was not started." >&2
-        exit 1
+    if [ "$target" == "desktop" ]; then
+        echo "Error: Scratch Desktop start is only available on Windows." >&2
+    else
+        echo "Error: jtScratch $target start is only available on Windows." >&2
     fi
-fi
-
-# Start the Electron application with Windows npm.
-echo "Starting the scratch-desktop development server..."
-windows_npm "$desktop_dir" start
-status="$?"
-if [ "$status" == "130" ]; then
-    exit 130
-elif [ "$status" != "0" ]; then
-    echo "Error: scratch-desktop start failed." >&2
     exit 1
 fi
+. "$addon_dir/scripts/operation-locks.sh"
+. "$addon_dir/scripts/windows-npm.sh"
+if [ "$target" != "s3h" ]; then lock_target editor || exit 1; fi
+if [ "$target" == "desktop" ]; then lock_target desktop || exit 1; fi
+if [ "$target" == "s3h" ]; then lock_target s3h || exit 1; fi
+
+port="${PORT:-8601}"
+if [ "$target" == "s3h" ]; then port=5963; fi
+if [[ ! "$port" =~ ^[0-9]+$ ]] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+    echo "Error: Invalid development server port: $port" >&2
+    exit 1
+fi
+port_helper="$addon_dir/scripts/windows-port-check.ps1"
+if [ ! -f "$port_helper" ] || ! port_helper_windows="$(wslpath -w "$port_helper")" ||
+   [ -z "$port_helper_windows" ]; then
+    echo "Error: Could not locate the Windows port-check helper." >&2
+    exit 1
+fi
+if ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$port_helper_windows" -Port "$port"; then
+    echo "Error: Cannot start $target because Windows port $port is unavailable." >&2
+    exit 1
+fi
+
+editor_dir="$addon_dir/repos/scratch-editor"
+desktop_dir="$addon_dir/repos/scratch-desktop"
+s3h_dir="$addon_dir/repos/s3h"
+case "$target" in
+    editor)
+        if [ ! -f "$editor_dir/packages/scratch-gui/package.json" ] ||
+           [ ! -f "$editor_dir/node_modules/.bin/webpack.cmd" ]; then
+            echo "Error: scratch-editor or its Windows dependencies are missing. Run jtScratch install first." >&2
+            exit 1
+        fi
+        if [ -n "$mode" ] && ! bash "$addon_dir/scripts/build-editor.sh" "$mode" --no-gui; then
+            echo "Error: Could not prepare the editor; the server was not started." >&2
+            exit 1
+        fi
+        echo "Starting the scratch-editor development server on port $port..."
+        windows_npm "$editor_dir" workspace-start "@scratch/scratch-gui" browser "$port"
+        ;;
+    desktop)
+        if ! "$addon_dir/scripts/build" desktop; then
+            echo "Error: Desktop build failed; the application was not started." >&2
+            exit 1
+        fi
+        echo "Starting scratch-desktop on port $port..."
+        windows_npm "$desktop_dir" start "" "" "$port"
+        ;;
+    s3h)
+        if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/node_modules/electron/dist/electron.exe" ]; then
+            echo "Error: s3h or its Windows Electron dependency is missing. Prepare s3h with Windows npm first." >&2
+            exit 1
+        fi
+        echo "Starting s3h with source monitoring on port $port..."
+        windows_npm "$s3h_dir" s3h-start
+        ;;
+esac
+status="$?"
+if [ "$status" == "130" ]; then exit 130; fi
+if [ "$status" != "0" ]; then
+    echo "Error: $target start failed with status $status; inspect the messages above." >&2
+fi
+exit "$status"

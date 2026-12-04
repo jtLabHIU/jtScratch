@@ -290,7 +290,7 @@ if [ -n "$node_update_required" ] && [ -z "$incomplete_activation" ]; then
             exit 1
         fi
     done
-    if ! "$addon_dir/scripts/build"; then
+    if ! "$addon_dir/scripts/build" desktop --refresh; then
         echo "Error: Could not rebuild Windows Desktop after the Node.js update." >&2
         exit 1
     fi

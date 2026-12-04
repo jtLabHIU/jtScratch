@@ -394,7 +394,7 @@ class ScriptValidationTests(unittest.TestCase):
             for name, body in (
                 ("install", 'echo "install $*" >> "$CALLS"; exit "${INSTALL_STATUS:-0}"'),
                 ("build", (
-                    'echo build >> "$CALLS"; '
+                    'echo "build $*" >> "$CALLS"; '
                     'if [ -n "$SLOW_BUILD" ]; then sleep 1; fi; '
                     'if [ -n "$CHANGE_VERSION" ]; then echo "$CHANGE_VERSION" > "$NVMRC"; fi; '
                     'exit "${BUILD_STATUS:-0}"'
@@ -437,7 +437,7 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(
                 calls.read_text().splitlines(),
                 ["install --no-clone", "rebuild-dependencies scratch-editor",
-                 "rebuild-dependencies scratch-desktop", "build", "shell activated"],
+                 "rebuild-dependencies scratch-desktop", "build desktop --refresh", "shell activated"],
             )
 
             calls.write_text("")
@@ -460,7 +460,7 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(
                 calls.read_text().splitlines(),
                 ["install --no-clone", "rebuild-dependencies scratch-editor",
-                 "rebuild-dependencies scratch-desktop", "build"],
+                 "rebuild-dependencies scratch-desktop", "build desktop --refresh"],
             )
 
             calls.write_text("")
@@ -470,7 +470,7 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(
                 calls.read_text().splitlines(),
                 ["install --no-clone", "rebuild-dependencies scratch-editor",
-                 "rebuild-dependencies scratch-desktop", "build", "shell activated"],
+                 "rebuild-dependencies scratch-desktop", "build desktop --refresh", "shell activated"],
             )
 
             calls.write_text("")
@@ -493,7 +493,7 @@ class ScriptValidationTests(unittest.TestCase):
                 self.assertEqual(process.returncode, 0, stdout + stderr)
             recorded = calls.read_text().splitlines()
             self.assertEqual(recorded.count("install --no-clone"), 1)
-            self.assertEqual(recorded.count("build"), 1)
+            self.assertEqual(recorded.count("build desktop --refresh"), 1)
             self.assertEqual(recorded.count("shell activated"), 2)
 
             calls.write_text("")
@@ -512,7 +512,7 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(
                 calls.read_text().splitlines(),
                 ["install --no-clone", "rebuild-dependencies scratch-editor",
-                 "rebuild-dependencies scratch-desktop", "build", "shell activated"],
+                 "rebuild-dependencies scratch-desktop", "build desktop --refresh", "shell activated"],
             )
 
     def test_managed_activation_does_not_require_s3h(self):

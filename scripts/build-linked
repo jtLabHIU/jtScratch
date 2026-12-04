@@ -15,4 +15,4 @@ elif [ "$#" != "0" ]; then
     exit 1
 fi
 
-exec "$addon_dir/scripts/build"
+exec "$addon_dir/scripts/build" desktop
