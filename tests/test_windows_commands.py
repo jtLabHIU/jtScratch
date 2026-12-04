@@ -393,7 +393,8 @@ class WindowsCommandsTests(unittest.TestCase):
     def test_s3h_and_dist_create_combined_package(self):
         s3h = self.desktop.parent / "s3h"
         (s3h / "node_modules/.bin").mkdir(parents=True)
-        (s3h / "node_modules/.bin/electron-packager.cmd").touch()
+        (s3h / "node_modules/.bin/electron-builder.cmd").touch()
+        (s3h / "package-windows.ps1").touch()
         (s3h / "package.json").write_text("{}")
         desktop_output = self.desktop / "dist/win-unpacked"
         desktop_output.mkdir(parents=True)
@@ -436,6 +437,13 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertIn("-Port 5963", calls)
         self.assertIn("-Action s3h-start", calls)
         self.assertNotIn("editor-build", calls)
+
+        (self.root / "calls").unlink()
+        (s3h / "node_modules/electron/dist/electron.exe").unlink()
+        result = self.run_command("start", "s3h")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("s3h installation instructions", result.stderr)
+        self.assertNotIn("-Action s3h-start", (self.root / "calls").read_text())
 
         (self.root / "calls").unlink()
         self.mock("powershell.exe", 'echo "$*" >> "$CALLS"; exit 1')

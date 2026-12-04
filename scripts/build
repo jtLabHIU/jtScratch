@@ -89,8 +89,9 @@ build_s3h() {
     local output="$s3h_dir/jtS3H-win32-x64"
     local desktop_output="$desktop_dir/dist/win-unpacked"
     local log_file="$logs_dir/build_s3h.log"
-    if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/node_modules/.bin/electron-packager.cmd" ]; then
-        echo "Error: s3h or its Windows electron-packager dependency is missing. Prepare s3h with Windows npm first." >&2
+    if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/package-windows.ps1" ] ||
+       [ ! -f "$s3h_dir/node_modules/.bin/electron-builder.cmd" ]; then
+        echo "Error: s3h or its Windows electron-builder dependency is missing. Prepare s3h with Windows npm first." >&2
         return 1
     fi
     if [ ! -f "$desktop_output/Scratch 3.exe" ]; then

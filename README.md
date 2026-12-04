@@ -112,8 +112,12 @@ unpacked Desktop, then packages s3h with it in `s3h/jtS3H-win32-x64`.
 replace the existing `jtS3H-win32-x64` output. They produce a directory, not
 an installer. The s3h repository and its Windows npm dependencies must be
 prepared separately because `jtScratch install` currently does not install
-s3h; see the s3h repository's instructions. Desktop packaging invokes
+s3h; see the s3h repository's instructions. After Windows npm install, run
+`node node_modules/electron/install.js` in s3h with Windows Node.js to prepare
+the Electron executable required by `start s3h`. Desktop packaging invokes
 electron-builder's native dependency rebuild and may modify its dependencies.
+s3h uses the same electron-builder version, outputs an unpacked directory
+without ASAR, and may also rebuild and modify native dependencies.
 
 `start s3h` runs its source directly, without `build s3h`, and restarts it
 when source files change. Exiting s3h normally also stops the watcher and

@@ -117,8 +117,8 @@ try {
             & (Join-Path $Directory 'node_modules\.bin\electron-builder.cmd') --win --dir --x64 --publish never
         }
         elseif ($Action -eq 's3h-package') {
-            & (Join-Path $Directory 'node_modules\.bin\electron-packager.cmd') $Directory jtS3H `
-                --platform=win32 --arch=x64 --out $Directory --overwrite
+            & (Join-Path $Directory 'package-windows.ps1') -Overwrite
+            $status = 0
         }
         elseif ($Action -eq 's3h-start') {
             & (Join-Path $PSScriptRoot 'windows-s3h-watch.ps1') -Directory $Directory
@@ -127,7 +127,7 @@ try {
         else {
             & $npm.Source @npmArgs
         }
-        if ($Action -ne 's3h-start') { $status = $LASTEXITCODE }
+        if ($Action -ne 's3h-start' -and $Action -ne 's3h-package') { $status = $LASTEXITCODE }
     }
     finally {
         Pop-Location

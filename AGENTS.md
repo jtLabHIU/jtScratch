@@ -38,6 +38,8 @@
 Windows側での実行を優先し、Ubuntu側での実行方法や依存関係の扱いは後で検討します。
 
 - Windows側のNode.jsでの動作を基本とし、Ubuntu側での動作も将来的に可能にします。
+- Scratch Desktopとs3hは、同じバージョンのElectronを使用します。依存関係の更新時には両方の指定と動作を確認します。
+- s3hのパッケージャーはelectron-builderを使用し、Scratch Desktopと同じバージョンを使用します。s3hはASARを使用せず、従来どおり展開されたフォルダー形式で生成します。
 - `build` と `start` は、対象を指定しない場合はeditorを対象とします。
 - 基本的な処理は極力Bashで行い、Windows PowerShellは必要な場合に限って使用します。
 - Ctrl+Cでは、その起動に属するWindows側のプロセスだけを停止します。Scratchのウィンドウは保存確認なしで閉じる場合があるため、事前にプロジェクトを保存します。Electronのプロセス出力はターミナルへ転送します。
@@ -161,6 +163,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - `jtScratch build s3h` は既存のDesktop `dist/win-unpacked` とs3hを合わせ、`jtScratch build dist` はDesktopも作り直したうえで配布ディレクトリを生成します。既存の `s3h/jtS3H-win32-x64` は上書きされます。
 - `jtScratch start s3h` はElectronでソースを直接実行し、変更時に自動再起動します。s3hの正常終了時は監視も終了し、異常終了時はソース変更を待って再起動します。editorとs3hは別々に起動します。
 - GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。s3hの依存関係は事前に別途準備します。
+- s3hのパッケージ生成はelectron-builderでネイティブ依存関係を再ビルドし、`node_modules` を変更する場合があります。
 - Bashが処理を制御し、Windows npmや変更監視にPowerShellを使用します。
 - ビルドログはリポジトリごとに `logs/build_<repository-name>.log` へ保存し、ビルドのたびに同じファイルを上書きします。
 

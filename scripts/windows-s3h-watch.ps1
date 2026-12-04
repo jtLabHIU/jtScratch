@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-process-tree.ps1')
 $electron = Join-Path $Directory 'node_modules\electron\dist\electron.exe'
 if (-not (Test-Path -LiteralPath $electron -PathType Leaf)) {
-    throw 'Windows s3h Electron is missing. Prepare s3h dependencies with Windows npm.'
+    throw 'Windows s3h Electron is missing. See the s3h installation instructions.'
 }
 $env:JTS3H_MODE_DEVSERV = 'true'
 $watcher = [System.IO.FileSystemWatcher]::new($Directory)
