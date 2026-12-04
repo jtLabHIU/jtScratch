@@ -153,6 +153,11 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 - `request()` のタイムアウトを単に1ms/10秒で有効化せず、s3hのキューとデバイス待ちを踏まえて値と失敗時APIを決める。拡張側の明示的な `1000ms` 指定も確認する。
 - jtMesh・jtV2micro:bit・jtTelloの呼び出し側は、`request()` の戻り値そのものが `false` の場合を明示的に扱っていない。`false.message` や `false.result` は `undefined` になり、失敗理由が失われる。jtTelloの `connect()` は最初の要求結果を確認せず次の要求を送る。jtHTTPはhelperの `request()` を呼び出していない。
 - jtHTTPは未導入の `nets` を読み込み、拡張機能の生成時に外部URLへテスト通信する。旧版での動作も未確認のためVMへの登録は見送り、依存関係と通信の扱いは後日検討する。GUIには項目が残っているが、現時点ではVMの組み込み拡張として利用できない。jtV2micro:bitは旧コードのままVMへ登録したが、カテゴリー名などを除きMesh関連のブロックと処理を持ち、micro:bit固有のBluetooth操作は含まれない。GUIの説明との相違は後日確認する。
+- jtHTTPとjtMeshは同じ画像URLを選択キーに使っていたため、jtMeshの選択時にもjtHTTPが
+  選ばれ、読み込みに失敗していた。jtHTTP用の画像を別パスに用意し、見た目は変えずに
+  ビルド後のURLを分けた。ブラウザテストでjtMeshのブロック追加を確認し、DesktopとjtS3Hも
+  再ビルドした。ユーザーは配布版でブロックの追加、Host Mesh、Stop Hosting or Leave Mesh、
+  IP Addressの動作を確認した。別端末との通信は未検証。jtHTTPの機能自体は引き続き未移行。
 - jtMesh・jtV2micro:bitはVMの組み込み拡張として登録し、模擬応答でコマンドを検証した。テスト時に両拡張の `categoryName` の英語翻訳不足の警告が出たため、実際のGUIでの翻訳表示も確認する。
 - jtTelloをVMの組み込み拡張として登録し、接続・バッテリー取得・状態取得を模擬応答で検証した。実際のjtS3HやTelloとの接続・実機動作は未検証。
 - 旧VMパッチに従い、VMをcentral-dispatchの `vm` サービスへ登録し、`VM_CALL` イベントの受信時にログを出力する処理を移植した。ログは旧パッチの `console.log` ではなく既存の `log.info` を使い、出力形式は異なる。今回の拡張・helper・s3h内には利用箇所が見つからず、追加された本来の目的や外部コードからの利用有無は未確認。登録するとdispatch参加WorkerからVMのメソッドを呼び出せるほか、同じdispatchに複数VMを生成すると最後に登録したVMで上書きされるため、影響範囲の確認が必要。
