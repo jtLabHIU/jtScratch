@@ -1,5 +1,10 @@
+import base64
+import json
 import os
 from pathlib import Path
+import pty
+import re
+import select
 import signal
 import shutil
 import subprocess
@@ -268,6 +273,103 @@ class WindowsCommandsTests(unittest.TestCase):
                 process.kill()
                 process.wait()
 
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_ctrl_c_from_terminal_stops_windows_workspace_server(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:TEMP)"], text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        port = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command",
+             "$s = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); "
+             "$s.Start(); [Console]::Write($s.LocalEndpoint.Port); $s.Stop()"],
+            text=True,
+        ).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch ctrl-c ", dir=temporary_parent) as temporary:
+            root = Path(temporary)
+            workspace = root / "gui"
+            workspace.mkdir()
+            (root / "package.json").write_text(json.dumps({"private": True, "workspaces": ["gui"]}))
+            (workspace / "package.json").write_text(json.dumps({
+                "name": "@scratch/scratch-gui",
+                "version": "1.0.0",
+                "scripts": {"start": "node jtScratch-stop-test.js"},
+            }))
+            (workspace / "jtScratch-stop-test.js").write_text(
+                "require('net').createServer().listen(Number(process.env.PORT), '::', "
+                "() => console.log('TEST_LISTENER_PID=' + process.pid));\n"
+            )
+            shell = (
+                'addon_dir="$1"; . "$addon_dir/scripts/windows-npm.sh"; '
+                'windows_npm "$2" workspace-start "@scratch/scratch-gui" "" "$3"'
+            )
+            pid, master = pty.fork()
+            if pid == 0:
+                os.execvp("bash", ["bash", "-c", shell, "test", str(ROOT), str(root), port])
+            output = b""
+            listener_pid = None
+            waited = False
+            try:
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([master], [], [], 0.2)
+                    if ready:
+                        output += os.read(master, 8192)
+                        match = re.search(rb"TEST_LISTENER_PID=(\d+)", output)
+                        if match:
+                            listener_pid = int(match.group(1))
+                            break
+                self.assertIsNotNone(listener_pid, output.decode(errors="replace"))
+                os.write(master, b"\x03")
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([master], [], [], 0.1)
+                    if ready:
+                        try:
+                            output += os.read(master, 8192)
+                        except OSError:
+                            pass
+                    result, status = os.waitpid(pid, os.WNOHANG)
+                    if result:
+                        waited = True
+                        break
+                self.assertTrue(waited, output.decode(errors="replace"))
+                self.assertEqual(os.waitstatus_to_exitcode(status), 130, output.decode(errors="replace"))
+                command = (
+                    f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {listener_pid}'; "
+                    f"$l = Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue; "
+                    "if ($null -ne $p -or $null -ne $l) { "
+                    "Write-Output \"Remaining process: $($p.ProcessId); listener: $($l.OwningProcess)\"; exit 1 }; "
+                    "exit 0"
+                )
+                result = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", command],
+                    capture_output=True, text=True, errors="replace", timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, output.decode(errors="replace") + result.stdout + result.stderr)
+            finally:
+                if not waited:
+                    os.kill(pid, signal.SIGINT)
+                    for _ in range(50):
+                        if os.waitpid(pid, os.WNOHANG)[0]:
+                            waited = True
+                            break
+                        time.sleep(0.1)
+                    if not waited:
+                        os.kill(pid, signal.SIGKILL)
+                        os.waitpid(pid, 0)
+                os.close(master)
+                if listener_pid is not None:
+                    command = (
+                        f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {listener_pid}'; "
+                        "if ($null -ne $p -and $p.CommandLine -and "
+                        "$p.CommandLine.Contains('jtScratch-stop-test.js')) { Stop-Process -Id $p.ProcessId }"
+                    )
+                    subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], timeout=15, check=True)
+
     def test_invalid_targets_missing_dependencies_and_path_failures(self):
         for name in ("build", "start"):
             for args in (("devserv",), ("unknown",), ("desktop", "extra")):
@@ -342,6 +444,37 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertIn("port 8601 is unavailable", result.stderr)
         self.assertNotIn("-Action workspace-start", (self.root / "calls").read_text())
 
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_port_check_detects_ipv4_and_ipv6_listeners(self):
+        helper = subprocess.check_output(
+            ["wslpath", "-w", str(ROOT / "scripts/windows-port-check.ps1")], text=True,
+        ).strip()
+        environment = os.environ.copy()
+        environment["PORT_CHECK_HELPER"] = helper
+        environment["WSLENV"] = f"{environment.get('WSLENV', '')}:PORT_CHECK_HELPER".lstrip(":")
+        command = (
+            "$addresses = @([Net.IPAddress]::Any, [Net.IPAddress]::Loopback, "
+            "[Net.IPAddress]::IPv6Any, [Net.IPAddress]::IPv6Loopback); "
+            "foreach ($address in $addresses) { "
+            "$listener = [Net.Sockets.TcpListener]::new($address, 0); "
+            "try { $listener.Start(); $port = $listener.LocalEndpoint.Port; "
+            "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:PORT_CHECK_HELPER -Port $port 2>$null; "
+            "if ($LASTEXITCODE -eq 0) { throw \"Missed listener on $address\" } } "
+            "finally { $listener.Stop() }; "
+            "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:PORT_CHECK_HELPER -Port $port; "
+            "if ($LASTEXITCODE -ne 0) { throw \"Free port $port was rejected\" } }; "
+            "Write-Output 'IPv4 and IPv6 port checks passed'"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", command],
+            env=environment, capture_output=True, text=True, errors="replace", timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("IPv4 and IPv6 port checks passed", result.stdout)
+
     def test_same_target_lock_does_not_block_independent_s3h(self):
         s3h = self.desktop.parent / "s3h"
         (s3h / "node_modules/electron/dist").mkdir(parents=True)
@@ -370,6 +503,124 @@ class WindowsCommandsTests(unittest.TestCase):
         finally:
             release.touch()
             process.wait(timeout=10)
+
+    def test_running_start_requires_confirmation_before_replacement(self):
+        self.mock("powershell.exe", (
+            'if [[ "$*" == *windows-stop.ps1* ]]; then echo stop >> "$CALLS"; exit 0; fi\n'
+            'if [[ "$*" == *windows-port-check.ps1* || "$*" == *windows-browser.ps1* ]]; then exit 0; fi\n'
+            'echo started >> "$CALLS"\n'
+            'exec sleep 30'
+        ))
+        first = subprocess.Popen(
+            ["bash", str(self.scripts / "start")], env=self.environment,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        second = None
+        master = None
+        try:
+            for _ in range(100):
+                if (self.root / "calls").exists() and "started" in (self.root / "calls").read_text():
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("first start did not launch")
+
+            result = self.run_command("start")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("interactive confirmation is required", result.stderr)
+            self.assertIsNone(first.poll())
+
+            master, slave = pty.openpty()
+            second = subprocess.Popen(
+                ["bash", str(self.scripts / "start")], env=self.environment,
+                stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            os.close(slave)
+            os.write(master, b"n\n")
+            _, stderr = second.communicate(timeout=10)
+            self.assertNotEqual(second.returncode, 0)
+            self.assertIn("was not stopped", stderr)
+            self.assertIsNone(first.poll())
+            os.close(master)
+            master = None
+
+            master, slave = pty.openpty()
+            second = subprocess.Popen(
+                ["bash", str(self.scripts / "start")], env=self.environment,
+                stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            os.close(slave)
+            os.write(master, b"y\n")
+            for _ in range(200):
+                if (self.root / "calls").read_text().splitlines().count("started") == 2:
+                    break
+                if second.poll() is not None:
+                    self.fail(second.communicate()[1])
+                time.sleep(0.05)
+            else:
+                self.fail("replacement start did not launch")
+            first.communicate(timeout=10)
+            self.assertEqual(first.returncode, 130)
+            os.kill(second.pid, signal.SIGINT)
+            second.communicate(timeout=10)
+            self.assertEqual(second.returncode, 130)
+            self.assertFalse((self.addon / "logs/operation-start-editor").exists())
+        finally:
+            if master is not None:
+                os.close(master)
+            for process in (first, second):
+                if process is not None and process.poll() is None:
+                    os.kill(process.pid, signal.SIGINT)
+                    process.communicate(timeout=10)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_port_owner_requires_confirmation(self):
+        helper = subprocess.check_output(
+            ["wslpath", "-w", str(ROOT / "scripts/windows-port-check.ps1")], text=True,
+        ).strip()
+        listener = (
+            "$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int]$env:TEST_PORT); "
+            "$listener.Start(); try { Start-Sleep -Seconds 60 } finally { $listener.Stop() }"
+        )
+        encoded = base64.b64encode(listener.encode("utf-16le")).decode("ascii")
+        environment = os.environ.copy()
+        environment["PORT_CHECK_HELPER"] = helper
+        environment["LISTENER_SCRIPT"] = encoded
+        environment["WSLENV"] = (
+            f"{environment.get('WSLENV', '')}:PORT_CHECK_HELPER:LISTENER_SCRIPT".lstrip(":")
+        )
+        command = (
+            "$ErrorActionPreference = 'Stop'; "
+            "$probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); "
+            "$probe.Start(); $env:TEST_PORT = [string]$probe.LocalEndpoint.Port; $probe.Stop(); "
+            "$child = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-EncodedCommand', "
+            "$env:LISTENER_SCRIPT) -WindowStyle Hidden -PassThru; "
+            "try { "
+            "$ready = $false; for ($i = 0; $i -lt 50; $i++) { "
+            "if (Get-NetTCPConnection -LocalPort ([int]$env:TEST_PORT) -State Listen "
+            "-ErrorAction SilentlyContinue) { $ready = $true; break }; Start-Sleep -Milliseconds 200 }; "
+            "if (-not $ready) { throw 'Test listener did not start' }; "
+            "$ErrorActionPreference = 'Continue'; "
+            "'n' | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:PORT_CHECK_HELPER "
+            "-Port $env:TEST_PORT -AllowStop 2>$null; "
+            "$ErrorActionPreference = 'Stop'; "
+            "if ($LASTEXITCODE -eq 0 -or $child.HasExited) { throw 'Declined stop was not respected' }; "
+            "'y' | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:PORT_CHECK_HELPER "
+            "-Port $env:TEST_PORT -AllowStop; "
+            "if ($LASTEXITCODE -ne 0) { throw 'Confirmed stop failed' }; "
+            "$child.WaitForExit(5000) | Out-Null; if (-not $child.HasExited) { throw 'Listener still running' }; "
+            "Write-Output 'Confirmed port owner stopped' "
+            "} finally { if (-not $child.HasExited) { Stop-Process -Id $child.Id } }"
+        )
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", command],
+            env=environment, capture_output=True, text=True, errors="replace", timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Confirmed port owner stopped", result.stdout)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is required")
     def test_s3h_watcher_restarts_for_source_changes_only(self):
@@ -608,7 +859,9 @@ class WindowsCommandsTests(unittest.TestCase):
             "[pscustomobject]@{ProcessId=106; ParentProcessId=100; Name='chrome.exe'; "
             "CommandLine='browser'; CreationDate=$date},"
             "[pscustomobject]@{ProcessId=105; ParentProcessId=1; Name='node.exe'; "
-            "CommandLine=\"npm start --jtScratch-start=$token\"; CreationDate=$date}); "
+            "CommandLine=\"npm start --jtScratch-start=$token\"; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=107; ParentProcessId=999; Name='node.exe'; "
+            "CommandLine=\"webpack serve --env=jtScratch-start=$token\"; CreationDate=$date}); "
             "$global:JTS_STOPPED = [System.Collections.Generic.List[int]]::new(); "
             "function Get-CimInstance { param($ClassName, $Filter); "
             "if ($Filter) { $id = [int]($Filter -replace 'ProcessId = ', ''); "
@@ -617,7 +870,7 @@ class WindowsCommandsTests(unittest.TestCase):
             "function kill { [CmdletBinding()] param([int]$Id); $global:JTS_STOPPED.Add($Id) }; "
             "& $env:JTS_TEST_STOP -StartToken $token; "
             "$actual = ($global:JTS_STOPPED | Sort-Object) -join ','; "
-            "if ($actual -ne '100,101,102,103,105') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
+            "if ($actual -ne '100,101,102,103,105,107') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
         )
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],

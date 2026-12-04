@@ -78,7 +78,10 @@ try {
         }
         'workspace-start' {
             if (-not $Workspace) { throw 'A workspace is required for workspace-start.' }
-            @('run', 'start', '--workspace', $Workspace)
+            if ($StartToken) {
+                @('run', 'start', '--workspace', $Workspace, '--', "--env=jtScratch-start=$StartToken")
+            }
+            else { @('run', 'start', '--workspace', $Workspace) }
         }
         's3h-start' { @('run', 'devserv') }
     })

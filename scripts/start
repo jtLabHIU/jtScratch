@@ -48,9 +48,91 @@ if [ "$ETROBO_OS" != "win" ]; then
 fi
 . "$addon_dir/scripts/operation-locks.sh"
 . "$addon_dir/scripts/windows-npm.sh"
-if [ "$target" != "s3h" ]; then lock_target editor || exit 1; fi
-if [ "$target" == "desktop" ]; then lock_target desktop || exit 1; fi
-if [ "$target" == "s3h" ]; then lock_target s3h || exit 1; fi
+
+process_start_time() {
+    local info
+    [ -r "/proc/$1/stat" ] || return 1
+    info="$(<"/proc/$1/stat")"
+    info="${info##*) }"
+    set -- $info
+    [ "$#" -ge 20 ] || return 1
+    printf '%s\n' "${20}"
+}
+
+acquire_start_lock() {
+    local resource="$1" record="$addon_dir/logs/operation-start-$1"
+    local owner started actual descriptor answer attempt
+    if lock_target "$resource" quiet; then return 0; fi
+    if [ ! -r "$record" ] || ! read -r owner started < "$record" ||
+       [[ ! "$owner" =~ ^[0-9]+$ ]] || [[ ! "$started" =~ ^[0-9]+$ ]]; then
+        echo "Error: $resource is already being built or run; no replaceable start was found." >&2
+        return 1
+    fi
+    case "$resource" in editor) descriptor=7 ;; desktop) descriptor=8 ;; s3h) descriptor=9 ;; esac
+    actual="$(process_start_time "$owner")"
+    if [ "$actual" != "$started" ] ||
+       [ "$(readlink "/proc/$owner/fd/$descriptor" 2>/dev/null)" != \
+         "$(realpath -e -- "$addon_dir/logs/operation-$resource.lock")" ]; then
+        echo "Error: Cannot safely identify the existing $resource start process." >&2
+        return 1
+    fi
+    if [ ! -t 0 ]; then
+        echo "Error: $resource is already running (PID $owner); an interactive confirmation is required." >&2
+        return 1
+    fi
+    printf 'Stop the existing jtScratch %s start (PID %s) and replace it? Unsaved work may be lost. [y/N] ' \
+        "$resource" "$owner" >&2
+    if ! read -r answer || { [ "$answer" != "y" ] && [ "$answer" != "Y" ] &&
+                            [ "$answer" != "yes" ] && [ "$answer" != "YES" ]; }; then
+        echo "Error: Existing $resource start was not stopped." >&2
+        return 1
+    fi
+    if [ "$(process_start_time "$owner")" != "$started" ] ||
+       [ "$(readlink "/proc/$owner/fd/$descriptor" 2>/dev/null)" != \
+         "$(realpath -e -- "$addon_dir/logs/operation-$resource.lock")" ] ||
+       ! kill -INT "$owner"; then
+        echo "Error: Could not safely stop the existing $resource start (PID $owner)." >&2
+        return 1
+    fi
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        if lock_target "$resource" quiet; then return 0; fi
+        sleep 0.2
+    done
+    echo "Error: Existing $resource start did not release its lock." >&2
+    return 1
+}
+
+unset start_records
+record_start() {
+    local started resource record
+    started="$(process_start_time "$$")" || {
+        echo "Error: Could not identify the current start process." >&2
+        return 1
+    }
+    for resource in "$@"; do
+        record="$addon_dir/logs/operation-start-$resource"
+        if ! printf '%s %s\n' "$$" "$started" > "$record"; then
+            echo "Error: Could not record the $resource start process." >&2
+            cleanup_start_records
+            return 1
+        fi
+        start_records="${start_records:+$start_records }$resource"
+    done
+    trap cleanup_start_records EXIT
+}
+
+cleanup_start_records() {
+    local resource
+    for resource in $start_records; do
+        if ! rm -- "$addon_dir/logs/operation-start-$resource"; then
+            echo "Error: Could not remove the $resource start record." >&2
+        fi
+    done
+}
+
+if [ "$target" != "s3h" ]; then acquire_start_lock editor || exit 1; fi
+if [ "$target" == "desktop" ]; then acquire_start_lock desktop || exit 1; fi
+if [ "$target" == "s3h" ]; then acquire_start_lock s3h || exit 1; fi
 
 port="${PORT:-8601}"
 if [ "$target" == "s3h" ]; then port=5963; fi
@@ -64,7 +146,9 @@ if [ ! -f "$port_helper" ] || ! port_helper_windows="$(wslpath -w "$port_helper"
     echo "Error: Could not locate the Windows port-check helper." >&2
     exit 1
 fi
-if ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$port_helper_windows" -Port "$port"; then
+port_args=(-Port "$port")
+if [ -t 0 ]; then port_args+=(-AllowStop); fi
+if ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$port_helper_windows" "${port_args[@]}"; then
     echo "Error: Cannot start $target because Windows port $port is unavailable." >&2
     exit 1
 fi
@@ -83,6 +167,7 @@ case "$target" in
             echo "Error: Could not prepare the editor; the server was not started." >&2
             exit 1
         fi
+        record_start editor || exit 1
         echo "Starting the scratch-editor development server on port $port..."
         windows_npm "$editor_dir" workspace-start "@scratch/scratch-gui" browser "$port"
         ;;
@@ -91,6 +176,7 @@ case "$target" in
             echo "Error: Desktop build failed; the application was not started." >&2
             exit 1
         fi
+        record_start editor desktop || exit 1
         echo "Starting scratch-desktop on port $port..."
         windows_npm "$desktop_dir" start "" "" "$port"
         ;;
@@ -99,6 +185,7 @@ case "$target" in
             echo "Error: s3h or its Windows Electron dependency is missing. Prepare s3h with Windows npm first." >&2
             exit 1
         fi
+        record_start s3h || exit 1
         echo "Starting s3h with source monitoring on port $port..."
         windows_npm "$s3h_dir" s3h-start
         ;;

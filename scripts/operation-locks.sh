@@ -24,7 +24,9 @@ lock_target() {
         esac
     fi
     if ! flock -n "$descriptor"; then
-        echo "Error: $target is already being built or run by another jtScratch command." >&2
+        if [ "$2" != "quiet" ]; then
+            echo "Error: $target is already being built or run by another jtScratch command." >&2
+        fi
         return 1
     fi
 }

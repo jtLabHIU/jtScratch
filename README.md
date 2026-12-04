@@ -126,8 +126,12 @@ Previously received Mesh sensor values are cleared.
 Editor opens in an external browser; Chrome is opened in a new window when it
 is the Windows default browser. Editor and Desktop use TCP port 8601 by
 default; `PORT` can override it. s3h uses port 5963. A port conflict aborts
-startup without stopping the owner. Commands reject concurrent operations on
-the same build inputs while allowing editor and s3h to run separately.
+startup unless you confirm stopping the displayed listening processes. Starting
+an already-running jtScratch target also asks before stopping and replacing
+it, when the existing start can be safely identified. Otherwise startup aborts.
+These confirmations require an interactive terminal; builds in progress are
+not stopped. Stopping another application can lose unsaved work. A port conflict
+can also occur after the startup check. Editor and s3h can still run separately.
 Ctrl+C stops only processes belonging to that command, not the other server
 or existing browser windows. Desktop may close without a save prompt; save
 the project first. Electron output is forwarded to the terminal.
