@@ -94,7 +94,7 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 | [ws](https://registry.npmjs.org/ws/latest) | ^7.1.2 | 8.23.1 | 対応済み | 8.23.1に更新。テキスト受信と接続中の終了を修正し、Windowsで要求・応答と終了を確認した。 |
 | [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | 対応済み | `crypto.randomUUID()` に置き換え、依存関係から削除。ホストとデバイスの識別を検証した。 |
 | [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | 更新済み・実機未検証 | 2.1.0に更新。日本語Windowsで一覧とMACからIPへの検索を確認した。Tello実機と他OSは未検証。 |
-| [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 未対応 | APIと日本語Windowsでの応答解析を確認する。 |
+| [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 更新済み・実機未検証 | 1.0.0に更新。日本語Windowsでループバックと模擬応答を確認した。Tello実機と他OSは未検証。 |
 | [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 未対応 | 既存のコードページ変換を回帰テストする。 |
 | [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 未対応 | 使用箇所を確認する。現在はテスト用ファイルのみで使用しており、標準 `fetch` への置換も候補。 |
 | [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 未対応 | 最新版でも日本語Windows向けの既存手修正が課題。更新以外の対応が必要。 |
@@ -117,6 +117,11 @@ ARPコマンドの失敗や不正なMACは接続失敗として通知する。AR
 元のバイト列を復元できないことがある。確認した環境では取得した12件すべての
 `type` に置換文字が含まれていた。IP・MACを使う現行の検索には影響しないが、
 将来 `type` やその値を参照するAPIを使う場合は文字コード対応が必要。
+
+`ping` はNode.js 22以上を必要とし、OSのpingコマンドを実行する。日本語Windowsの
+ローカルホストへの応答と、模擬した日本語の応答・タイムアウト・到達不能を確認した。
+コマンドの生出力は文字化けする場合があるが、s3hは解析結果の `alive` を使い、
+生出力の日本語を参照しない。出力形式やロケールの違い、Tello実機と他OSは未検証。
 
 ## 変更時に重要な箇所
 
@@ -200,7 +205,7 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 ### Wi-FiとWindowsの文字コード
 
-[jtWiFi.js](../repos/s3h/src/jtWiFi.js) と [jtShell.js](../repos/s3h/src/jtShell.js) の説明には、非英語Windows環境で `wifi-control` と `ping` の `node_modules` を手修正して `jtShell` を使わせる指示が残っている。これらの指示の現行環境での有効性は未検証であり、再インストールで変更が失われるため、日本語Windows対応をs3h側で管理できる方法を検討する。Wi-Fiスキャン、接続、ping、文字コード変換を確認する。ARPの手修正は不要としたが、種類欄の制約は上記を参照。
+[jtWiFi.js](../repos/s3h/src/jtWiFi.js) の説明には、非英語Windows環境で `wifi-control` の `node_modules` を手修正して `jtShell` を使わせる指示が残っている。この指示の現行環境での有効性は未検証であり、再インストールで変更が失われるため、日本語Windows対応をs3h側で管理できる方法を検討する。Wi-Fiスキャン、接続、文字コード変換を確認する。ARPとpingの手修正は不要としたが、生出力の制約は上記を参照。
 
 ### ビルドと起動
 
