@@ -95,10 +95,10 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 | [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | 対応済み | `crypto.randomUUID()` に置き換え、依存関係から削除。ホストとデバイスの識別を検証した。 |
 | [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | 更新済み・実機未検証 | 2.1.0に更新。日本語Windowsで一覧とMACからIPへの検索を確認した。Tello実機と他OSは未検証。 |
 | [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 更新済み・実機未検証 | 1.0.0に更新。日本語Windowsでループバックと模擬応答を確認した。Tello実機と他OSは未検証。 |
-| [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 未対応 | 既存のコードページ変換を回帰テストする。 |
-| [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 未対応 | 使用箇所を確認する。現在はテスト用ファイルのみで使用しており、標準 `fetch` への置換も候補。 |
+| [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 対応済み | 0.7.3に更新。Windows Node.jsとElectronでjtShellの文字コード変換を確認した。 |
+| [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 対応済み | テスト用ファイルをNode.js標準 `fetch` に置き換え、直接依存から削除。ローカルHTTP応答を検証した。 |
 | [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 未対応 | 最新版でも日本語Windows向けの既存手修正が課題。更新以外の対応が必要。 |
-| [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 未対応 | 更新以外に、標準機能などへの置換を検討する。 |
+| [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 対応済み | インストール済みの3.1.0が最新版のため、更新せず維持する。 |
 | [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 未対応 | 標準 `child_process` への置換を検討し、終了コードや出力形式の違いを確認する。 |
 | [electron-packager](https://registry.npmjs.org/electron-packager/latest) | ^15.1.0 | 17.1.2 | 対応済み | Scratch Desktopと同じelectron-builder 26.18.0に移行。ASARを使用せず従来のフォルダー形式で生成する。 |
 
@@ -122,6 +122,12 @@ ARPコマンドの失敗や不正なMACは接続失敗として通知する。AR
 ローカルホストへの応答と、模擬した日本語の応答・タイムアウト・到達不能を確認した。
 コマンドの生出力は文字化けする場合があるが、s3hは解析結果の `alive` を使い、
 生出力の日本語を参照しない。出力形式やロケールの違い、Tello実機と他OSは未検証。
+
+`iconv-lite` 更新前後で、jtShellのCP932・UTF-8変換、`decodePage` 指定、標準出力と
+標準エラーの変換を模擬テストした。日本語のCP932・UTF-8出力を返すWindows子プロセスでも
+変換を確認した。さらにCP932・CP437・UTF-8について、すべての2バイト入力のデコードと
+BMPの各コード単位のエンコード結果を旧版と比較し、一致した。その他の文字コードや
+任意長の入力すべての互換性を保証するものではない。
 
 ## 変更時に重要な箇所
 
