@@ -92,7 +92,7 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 | [electron](https://registry.npmjs.org/electron/latest) | ^8.2.5 | 45.5.0 | 対応済み | Scratch Desktopと同じ42.11.18に更新。起動・終了とパッケージングを確認した。 |
 | [@abandonware/noble](https://registry.npmjs.org/@abandonware%2fnoble/latest) | ^1.9.2-5 | 1.9.2-26 | 保留 | 依存関係から除外しBluetooth機能を無効化済み。利用する場合はWindows側のビルド環境、Electron向けネイティブモジュール、対応アダプターと実機通信を検証する。 |
 | [ws](https://registry.npmjs.org/ws/latest) | ^7.1.2 | 8.23.1 | 対応済み | 8.23.1に更新。テキスト受信と接続中の終了を修正し、Windowsで要求・応答と終了を確認した。 |
-| [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | 未対応 | `require('uuid/v4')` を見直す。`crypto.randomUUID()` への置換も候補。 |
+| [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | 対応済み | `crypto.randomUUID()` に置き換え、依存関係から削除。ホストとデバイスの識別を検証した。 |
 | [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | 未対応 | API変更と日本語WindowsでのARP出力解析を確認する。 |
 | [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 未対応 | APIと日本語Windowsでの応答解析を確認する。 |
 | [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 未対応 | 既存のコードページ変換を回帰テストする。 |
@@ -362,7 +362,7 @@ production設定のWindows向けビルドは成功し、パッケージ内のmai
 
 1. 維持する機能を確定する。特にmicro:bit/Bluetoothを引き続き利用するか確認する。
 2. Windowsでの起動とWebSocket通信の回帰テストを整備する。
-3. Electron、`ws`、`uuid`を更新し、既存の通信と起動を確認する。Electronと`ws`は対応済み。
+3. Electron、`ws`、`uuid`を見直し、既存の通信と起動を確認する。Electronと`ws`は更新済みで、`uuid`は標準機能に置換済み。
 4. Wi-Fi・ネットワーク処理を更新し、日本語Windowsで確認する。
 5. Bluetoothを維持する場合は依存関係を更新し、Electron向けのビルドと実機通信を検証する。
 6. パッケージング、ドキュメント、lockfileを更新する。electron-builderへの移行は対応済み。
