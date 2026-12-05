@@ -9,11 +9,10 @@ addon exposes that directory at `repos` through a symbolic link, so the
 filesystem containing the addon must support symbolic links (for example,
 NTFS).
 
-The installer clones `scratch-editor` and then `scratch-desktop` when
-their directories do not already exist. Installation of `s3h` and its
-dependencies is deferred, even when an existing checkout is present; activation
-does not require it. Existing Git repositories are reused
-without cloning, and `npm install` is run in each case. On Windows this uses
+The installer clones `scratch-editor`, `scratch-desktop`, and then `s3h` when
+their directories do not already exist. Existing Git repositories are reused
+without cloning, and the installer runs `npm install` for all three repositories,
+including existing checkouts. Activation does not require s3h. On Windows this uses
 Windows npm after installing Windows Node.js; the repository location must be
 on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
 sequentially (`--foreground-scripts`) to avoid races in native package caches;
@@ -27,13 +26,22 @@ the installer enables the i386 architecture and installs `wine64`, `wine32:i386`
 installer tooling during cross-builds. In WSL, it also installs nvm-windows
 through winget and activates the Node.js version from `.nvmrc` for Windows-side
 debugging. Logs are written separately to `logs/install_scratch-editor.log`,
-`logs/install_scratch-desktop.log`, and `logs/windows-node.log`.
+`logs/install_scratch-desktop.log`, `logs/install_s3h.log`, and `logs/windows-node.log`.
+
+Only when `ETROBO_OS=win`, the installer invokes s3h's external application
+installer after preparing dependencies. This may download applications and
+install missing tools via APT; it can also occur during automatic activation.
+See the [s3h README](repos/s3h/README.md) for its packages, verification,
+disk-space requirements, update procedure, and license considerations.
+Other operating systems do not install these applications.
 
 `jtScratch install --no-clone` prepares available tools and existing
 repositories without cloning missing ones. If repositories or `.nvmrc` are
 missing, it asks you to run `jtScratch install` with the repository location.
 When the Node.js version cannot be determined, Node.js and npm dependencies
-are not installed. An existing `repos` link is used when no location is
+are not installed. Missing s3h also makes the installation incomplete, although
+its absence alone does not trigger an automatic installation during activation.
+An existing `repos` link is used when no location is
 specified; an incomplete setup does not create a new link.
 
 Opening `jtScratch.code-workspace` includes the jtScratch, scratch-editor,
@@ -102,7 +110,7 @@ Scratch project.
 `build desktop` always builds VM and GUI, links the GUI into Desktop, and
 compiles Desktop. `--refresh` also rebuilds the related workspaces listed
 above. `start desktop` runs `build desktop` before starting Electron; restart
-it to pick up source changes. `build-linked` is an alias for `build desktop`.
+it to pick up source changes.
 These commands do not make a distribution package.
 
 `build dist` refreshes the editor workspaces and Desktop, produces a Windows
@@ -110,11 +118,12 @@ unpacked Desktop, then packages s3h with it in `s3h/jtS3H-win32-x64`.
 `build s3h` packages s3h with the existing
 `scratch-desktop/dist/win-unpacked` instead; it does not rebuild Desktop. Both
 replace the existing `jtS3H-win32-x64` output. They produce a directory, not
-an installer. The s3h repository and its Windows npm dependencies must be
-prepared separately because `jtScratch install` currently does not install
-s3h; see the s3h repository's instructions. After Windows npm install, run
-`node node_modules/electron/install.js` in s3h with Windows Node.js to prepare
-the Electron executable required by `start s3h`. Desktop packaging invokes
+an installer. s3h owns validation and assembly of its applications and their
+licenses; see the [s3h README](repos/s3h/README.md) for details. The output is
+for local use; check licenses and corresponding-source requirements before
+redistribution. If the Electron executable required by `start s3h` is missing
+after Windows npm install, run `node node_modules/electron/install.js` in s3h
+with Windows Node.js. Desktop packaging invokes
 electron-builder's native dependency rebuild and may modify its dependencies.
 s3h uses the same electron-builder version, outputs an unpacked directory
 without ASAR, and may also rebuild and modify native dependencies.

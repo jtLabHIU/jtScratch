@@ -97,7 +97,7 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 | [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 更新済み・実機未検証 | 1.0.0に更新。日本語Windowsでループバックと模擬応答を確認した。Tello実機と他OSは未検証。 |
 | [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 対応済み | 0.7.3に更新。Windows Node.jsとElectronでjtShellの文字コード変換を確認した。 |
 | [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 対応済み | テスト用ファイルをNode.js標準 `fetch` に置き換え、直接依存から削除。ローカルHTTP応答を検証した。 |
-| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 未対応 | 最新版でも日本語Windows向けの既存手修正が課題。更新以外の対応が必要。 |
+| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 方針決定・未実装 | 全OSで使用をやめ、直接依存から削除する方針。WindowsではWiFiManagerとnetshに置き換え、Windows以外ではWi-Fi操作を失敗させる。詳細は下記のWi-Fiの項を参照。 |
 | [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 対応済み | インストール済みの3.1.0が最新版のため、更新せず維持する。 |
 | [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 未対応 | 標準 `child_process` への置換を検討し、終了コードや出力形式の違いを確認する。 |
 | [electron-packager](https://registry.npmjs.org/electron-packager/latest) | ^15.1.0 | 17.1.2 | 対応済み | Scratch Desktopと同じelectron-builder 26.18.0に移行。ASARを使用せず従来のフォルダー形式で生成する。 |
@@ -213,9 +213,132 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 [jtWiFi.js](../repos/s3h/src/jtWiFi.js) の説明には、非英語Windows環境で `wifi-control` の `node_modules` を手修正して `jtShell` を使わせる指示が残っている。この指示の現行環境での有効性は未検証であり、再インストールで変更が失われるため、日本語Windows対応をs3h側で管理できる方法を検討する。Wi-Fiスキャン、接続、文字コード変換を確認する。ARPとpingの手修正は不要としたが、生出力の制約は上記を参照。
 
+#### wifi-controlからWindows向け実装への移行
+
+`wifi-control` の最新版2.0.1は2017年公開で、現在の指定も同じ。更新だけでは
+上記の課題を解決できないため、次の方針とする。まだ実装していない。
+
+- Windowsでは `wifi-control` と `WlanScan.exe` の使用をやめ、
+  [WiFiManager](https://github.com/calanchenlins/WiFiManager) と `netsh` を
+  [jtShell.js](../repos/s3h/src/jtShell.js) から呼び出す。
+- Windows以外ではWi-Fiに関するすべての操作を失敗させ、未対応であることを通知する。
+  `wifi-control` や各OSのコマンドへフォールバックしない。
+- `wifi-control` はいずれのOSでも使用せず、置き換え後に直接依存から削除する。
+  現時点ではソースが読み込んでいるため、削除や対応完了はまだ行っていない。
+- 以下のLinux・macOSの調査は将来の検討用に残すが、今回の対応には含めない。
+
+外部アプリのローカル実行準備として、`ETROBO_OS=win` の `jtScratch install` はWiFiManagerのWindows x64版を
+未取得時にGitHubのlatest releaseから取得し、SHA-256を確認して
+`s3h/packages/WiFiManager` に展開する。取得済みのものは更新せず、
+`asset/WiFiManager.exe` にコピーする。配布時には `packages/` 全体を含め、
+MITライセンスと著作権表示を残す。ffplayはGyanの最新release essentialsをSHA-256検証し、
+Zadigはlibwdiの最新GitHub releaseを取得しWindows署名とライセンスを確認する。
+各パッケージは再利用し、実行ファイルをassetへコピーする。Windows以外では取得しない。
+出力はローカル実行用であり、他者への再配布時は各ライセンスと対応ソースの条件を別途確認する。
+WiFiManagerを使うWi-Fi処理自体は未実装。
+
+以下は現行コードとコマンドの資料に基づく調査であり、置き換え後の実装や実動作は未検証。
+
+現行の利用機能と、その周辺処理は次のとおり。
+
+| 機能 | 現行の処理 |
+|---|---|
+| 初期化 | `wifi.init()` でインターフェースを準備し、スキャンと現在の接続状態の取得を行う。接続中なら元のインフラAPを記録する。 |
+| スキャン | `wifi.scanForWiFi()` から一覧を取得し、SSIDまたはMACで検索する。Windowsでは事前に `WlanScan.exe` も実行する。接続後のARP検索には対象APのMACが必要。 |
+| 接続 | `wifi.connectToAP()` にSSIDと必要に応じてパスワードを渡す。成功後にARP、必要ならpingでIPを調べ、監視を開始する。 |
+| 状態取得 | `wifi.getIfaceState()` の成功・メッセージ・SSID・接続状態・電源状態を使う。監視中は状態を定期取得し、接続・切断イベントを発行する。 |
+| 切断・復帰 | `wifi.resetWiFi()` を切断に使う。元のインフラAPへの復帰はWindowsでは保存済みプロファイルを `netsh` で指定し、それ以外では接続処理を呼ぶ。Windowsでは初期化時にプロファイルからパスワードを読み取ろうとする。 |
+
+`resetWiFi()` の実際の操作はOSで異なり、現行の `wifi-control` はWindowsで切断、
+LinuxでNetworkManagerのネットワーク全体の無効化・有効化、macOSでWi-Fi電源の
+オフ・オンを行う。移行時にどの範囲のリセットを維持するか、再接続や他の通信への
+影響を確認する。また `wifi-control` は `sync-exec` にも依存するが、
+[jtShell.js](../repos/s3h/src/jtShell.js) による直接利用は別途残る。
+
+##### Windows
+
+| 機能 | コマンド・候補と注意点 |
+|---|---|
+| インターフェース・状態 | `netsh wlan show interfaces` でインターフェースや接続状態を取得する。複数ある場合は対象を特定する。出力の項目名・状態値は言語に依存するため、文字コード変換だけでは解決しない。 |
+| スキャン・一覧 | 現行は `WlanScan.exe` でAP一覧の更新を促した後、`node-wifiscanner2` 経由で `netsh wlan show networks mode=Bssid` を使う。移行後はWiFiManagerの `scan --mode bssid` でスキャン要求・完了待機とSSID・BSSIDの取得を行う方針。日本語SSIDや出力解析を検証する。 |
+| 接続 | 保存済みなら `netsh wlan connect name=<プロファイル名> interface=<インターフェース>` を使える。新規接続では `netsh wlan add profile filename=<XML> interface=<インターフェース>` によるプロファイル準備が候補。SSIDとプロファイル名は同一とは限らない。 |
+| 切断 | `netsh wlan disconnect interface=<インターフェース>`。接続・切断要求後も、対象の状態を再取得して成否を確認する。 |
+| 復帰 | 初期状態のインターフェースとプロファイルを特定し、保存済みプロファイルを指定して再接続する方法を検討する。パスワードの読み出しが不要かも確認する。 |
+
+現行の [s3h README](../repos/s3h/README.md) にも `WlanScan.exe` はWindowsのAP一覧の
+自動更新用と記載されている。Microsoftの資料によると、Windowsの自動スキャンは通常60秒ごとで、
+接続中などは行われない場合もあるため、一覧の参照だけでは直前に起動したAPを発見できるとは限らない。
+同資料ではスキャン中に通信の遅延が増える可能性も記載されている。
+現行の `WlanScan.exe` に `WlanScan` と通知登録の参照はあるが、完了を待つ実装かどうか、
+また現行環境で正常終了するかは未検証。s3h READMEには正常終了しないという旧記録がある。
+
+WiFiManagerはMITライセンスでソースが公開されている。スキャンにはNative Wi-Fi APIの
+[`WlanScan`](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanscan)
+を使い、完了通知またはタイムアウトを待つ。配布時のビルド・ライセンス表記、
+終了コード、出力形式と文字コード、利用可能なアーキテクチャを確認する。単独の切断コマンドは
+なく、`connect` は保存済みプロファイルを用いた常駐監視のため、これらの操作は
+`netsh` を含めて別途検討する。Windowsの
+[位置情報に関する変更](https://learn.microsoft.com/en-us/windows/win32/nativewifi/wi-fi-access-location-changes)
+ではスキャン・BSSID取得などが位置情報の許可により拒否され得る。コマンドや既存実行ファイルを
+使う場合の影響も実機で確認する。コマンドの仕様は
+[Microsoftのnetsh wlanリファレンス](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wlan)、
+プロファイルは[WLAN profile schema](https://learn.microsoft.com/en-us/windows/win32/nativewifi/wlan-profileschema-schema)を参照。
+
+##### Linux
+
+今回の実装対象外。以下は将来の検討用。
+
+NetworkManagerを使う環境では
+[`nmcli`](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html)
+が候補。NetworkManagerがない環境や管理対象外のインターフェースは別途対応が必要。
+
+| 機能 | コマンド・候補と注意点 |
+|---|---|
+| インターフェース・状態 | `nmcli device status`、`nmcli device show <インターフェース>`、`nmcli radio wifi`。インターフェース名を `wlan` で始まるものと決めつけない。 |
+| スキャン・一覧 | `nmcli device wifi rescan ifname <インターフェース>` で再スキャンを要求し、`nmcli device wifi list ifname <インターフェース>` で一覧を取得する。`list --rescan yes` も候補。SSID・BSSIDを取得し、完了・一覧の鮮度を確認する。現行のLinux版 `wifi-control` のスキャン実装はMACを一覧に設定していない。 |
+| 接続 | 新規接続は `nmcli device wifi connect <SSID> ifname <インターフェース>` が候補。認証やプロファイルが必要な場合は別途準備する。既存プロファイルは `nmcli connection up uuid <UUID> ifname <インターフェース>` で再利用できる。 |
+| 切断 | `nmcli device disconnect <インターフェース>` は対象を切断し、自動接続も抑制するため、復帰時の挙動を確認する。現行の `nmcli networking off/on` は他の管理対象インターフェースにも影響するため、同等のリセットではない。 |
+| 復帰 | 元の接続プロファイルのUUIDとインターフェースを記録し、`nmcli connection up` で戻す方法を検討する。SSIDとプロファイル名は同一とは限らない。 |
+
+解析には `--terse`・`--fields` を使えるが、区切り文字とバックスラッシュのエスケープ、
+ロケール、SSIDの文字コードを検証する。プロファイルの作成・変更や認証には権限が必要な
+場合がある。パスワードをコマンドライン引数で渡すとプロセス情報から見える可能性があるため、
+シークレットエージェントや `passwd-file` などの扱いを検討する。
+
+##### macOS
+
+今回の実装対象外。以下は将来の検討用。
+
+| 機能 | コマンド・候補と注意点 |
+|---|---|
+| インターフェース・状態 | `networksetup -listallhardwareports`、`networksetup -getairportnetwork <デバイス>`、`networksetup -getairportpower <デバイス>` が候補。出力形式、位置情報などの権限、接続途中の状態を取得できるか確認する。 |
+| スキャン・一覧 | 現行の依存モジュールは非公開の `airport -s` を使うが、[systeminformationの資料](https://systeminformation.io/wifi.html)ではmacOS 14.4以降の一覧取得は利用不可とされている。現行macOSで使えるコマンドは未確定。代替として[CoreWLANのスキャンAPI](https://developer.apple.com/documentation/corewlan/cwinterface/scanfornetworks(withssid:))を検討する。Node.jsとの連携、SSID・BSSID取得、位置情報権限と配布方法は未検証。 |
+| 接続 | `networksetup -setairportnetwork <デバイス> <SSID> [パスワード]` が候補。保存済み認証情報の再利用、実行権限、接続成否を確認する。パスワードは引数に直接渡さず、標準入力を使う方法などを検討する。 |
+| 切断 | 現行の `networksetup -setairportpower <デバイス> off` / `on` はWi-Fi全体に影響する。[CoreWLANのdisassociate](https://developer.apple.com/documentation/corewlan/cwinterface/disassociate()) は切断の候補だが、管理者認証が必要な場合がある。コマンドだけでの切断方法は未確定。 |
+| 復帰 | 元のSSIDとデバイスを記録し、`networksetup -setairportnetwork` と保存済み認証情報で復帰できるか検証する。権限や自動接続の影響も確認する。 |
+
+`networksetup` の書式は[macOSのmanページ](https://manp.gs/mac/8/networksetup)を参照。
+対象macOSのバージョンで利用可能な機能と権限を確認する。
+
+##### 共通の検証事項
+
+- `process.platform` などで実行OSを判定し、Windows以外ではWi-Fi操作が失敗して
+  未対応を通知することを確認する。Windowsでは既存の `jtWiFi` の返り値・イベントと
+  監視動作を維持できるか確認する。`jtShell` は `chcp` やWindowsの一時ディレクトリを
+  前提としている。
+- 日本語・空白・区切り文字を含むSSID、同じSSIDの複数BSSID、複数アダプター、
+  未接続、アダプターなし、権限拒否、接続失敗やタイムアウトを確認する。
+- 接続要求の完了だけを成功とせず、対象SSIDへの接続とARP・pingによる機器検出、
+  切断イベント、元のAPへの復帰を確認する。Tello実機でも別途検証する。
+- シェル文字列にSSID等を連結せず、引数の受け渡しを安全に扱う。既存のプロファイルを
+  無断で削除・上書きしない。必要な場合の一時ファイルの保護・後始末と失敗時の復旧を検討する。
+- 認証情報はログやエラーに出さず、プロセス引数や一時ファイルからの漏えいにも注意する。
+- Wi-Fiの切り替えは通信に影響するため、実機で操作する前に内容と副作用を説明して承認を得る。
+  Windows Node.js・Electronでの模擬テストと実環境検証を分ける。
+
 ### ビルドと起動
 
-[build.command](../repos/s3h/build.command) は既存のWindows版Desktop配布物を読み取り、
+[build.command](../repos/s3h/scripts/build.command) は既存のWindows版Desktop配布物を読み取り、
 jtS3Hの配布物にコピーする。[startup.js](../repos/s3h/src/startup.js) はScratch Desktopの
 実行ファイルの場所を決め打ちしている。起動・終了と配布方法の検証は引き続き必要。
 
@@ -272,7 +395,7 @@ s3h `1607130` を対象に、設定と依存関係を読み取った。以下は
 その後のコマンドによる実施結果は末尾に記す。実施する前に、外部リポジトリの生成物や
 依存関係が変更されることを確認する。
 
-旧 [build.command](../repos/s3h/build.command) は独立したscratch-vmをscratch-guiに、
+旧 `build.command` は独立したscratch-vmをscratch-guiに、
 scratch-guiをscratch-desktopに `npm link` していた。現在は構成が異なる。
 
 - scratch-editorはnpm workspacesで、`packages/scratch-vm` と `packages/scratch-gui` などを
@@ -364,15 +487,15 @@ scratch-guiをscratch-desktopに `npm link` していた。現在は構成が異
 依存関係・lockfile・ビルド手順の別途設計が必要。リンクの解除や通常の依存関係への復元も、
 既存の `node_modules` を消さずに手順と副作用を確認してから行う。
 
-**実施結果:** `jtScratch build-linked` を追加し、Windows Node.js `24.22.2` で上記の
+**実施結果:** 当時の `jtScratch build-linked` を使用し、Windows Node.js `24.22.2` で上記の
 workspaceビルド・GUIリンク・Desktopパッケージ作成が成功した。Desktopのrendererの分割
 バンドルに `jtmesh`、`jttello`、`jtv2microbit`、`jtS3H` が含まれることも確認した。
 Windows npmはDesktopのリンク時に依存関係を再整理し、脆弱性の警告を出した。
 GUIの互換性やScratch起動後の動作は未検証であり、実際に起動して確認する必要がある。
 GUIリンクは残るため、以後の `jtScratch start` とDesktopビルドにもローカルGUIが使われる。
 
-**現行コマンド:** `jtScratch build` に上記手順を統合し、Desktopのコンパイルを
-productionモードに変更した。`jtScratch build-linked` は互換エイリアスとする。
+**現行コマンド:** `jtScratch build desktop` に上記手順を統合し、Desktopのコンパイルを
+productionモードに変更した。`build-linked` は削除した。
 `jtScratch start` は必要に応じてGUIを再ビルドし、開発サーバーを起動する。
 production設定のWindows向けビルドは成功し、パッケージ内のmainがローカルのrendererを
 参照することと、jt拡張のコードを含むことを確認した。配布物の単独起動は

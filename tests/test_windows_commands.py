@@ -24,7 +24,7 @@ class WindowsCommandsTests(unittest.TestCase):
         self.addon = self.root / "jtScratch"
         self.scripts = self.addon / "scripts"
         self.scripts.mkdir(parents=True)
-        for name in ("build", "build-linked", "build-editor.sh", "start", "operation-locks.sh",
+        for name in ("build", "build-editor.sh", "start", "operation-locks.sh",
                      "windows-npm.sh", "windows-npm.ps1", "windows-environment.ps1", "windows-stop.ps1",
                      "windows-port-check.ps1", "windows-browser.ps1", "windows-process-tree.ps1",
                      "windows-s3h-watch.ps1", "setup-windows-node.ps1"):
@@ -209,12 +209,10 @@ class WindowsCommandsTests(unittest.TestCase):
             (self.root / "release").touch()
             process.communicate(timeout=10)
 
-    def test_build_linked_rejects_missing_workspace_and_invalid_arguments(self):
-        self.assertEqual(self.run_command("build-linked", "--help").returncode, 0)
-        self.assertNotEqual(self.run_command("build-linked", "extra").returncode, 0)
+    def test_build_desktop_rejects_missing_workspace(self):
         shutil.copy2(ROOT / "scripts/build-editor.sh", self.scripts / "build-editor.sh")
         (self.editor / "package.json").unlink()
-        result = self.run_command("build-linked")
+        result = self.run_command("build", "desktop")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scratch-editor repository not found", result.stderr)
         self.assertFalse((self.root / "calls").exists())
@@ -392,39 +390,29 @@ class WindowsCommandsTests(unittest.TestCase):
 
     def test_s3h_and_dist_create_combined_package(self):
         s3h = self.desktop.parent / "s3h"
-        (s3h / "node_modules/.bin").mkdir(parents=True)
-        (s3h / "node_modules/.bin/electron-builder.cmd").touch()
-        (s3h / "package-windows.ps1").touch()
-        (s3h / "package.json").write_text("{}")
-        desktop_output = self.desktop / "dist/win-unpacked"
-        desktop_output.mkdir(parents=True)
-        (desktop_output / "Scratch 3.exe").touch()
-        self.environment.update(S3H=str(s3h), DESKTOP=str(self.desktop))
-        self.mock("powershell.exe", (
-            'printf "%s\\n" "$*" >> "$CALLS"\n'
-            'if [[ "$*" == *"-Action s3h-package"* ]]; then '
-            'mkdir -p "$S3H/jtS3H-win32-x64/resources/app/asset"; '
-            'touch "$S3H/jtS3H-win32-x64/jtS3H.exe"; fi\n'
-            'if [[ "$*" == *"-Action package-dir"* ]]; then '
-            'mkdir -p "$DESKTOP/dist/win-unpacked"; '
-            'touch "$DESKTOP/dist/win-unpacked/Scratch 3.exe"; fi\n'
-        ))
+        s3h.mkdir()
+        (s3h / "scripts").mkdir()
+        (s3h / "scripts/build.command").write_text(
+            'printf "s3h-build %s\\n" "$*" >> "$CALLS"\n'
+            'if [ "$FAIL_S3H_BUILD" == "yes" ]; then echo "s3h failure" >&2; exit 1; fi\n'
+        )
         result = self.run_command("build", "s3h")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((s3h / "jtS3H-win32-x64/win-unpacked/Scratch 3.exe").exists())
         calls = (self.root / "calls").read_text()
-        self.assertIn("-Action s3h-package", calls)
+        self.assertIn(f"s3h-build --overwrite {self.addon / 'repos/scratch-desktop/dist/win-unpacked'}", calls)
         self.assertNotIn("editor-build", calls)
 
-        # A fresh mock package simulates the packager's --overwrite behaviour.
-        shutil.rmtree(s3h / "jtS3H-win32-x64")
         (self.root / "calls").unlink()
         result = self.run_command("build", "dist")
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.root / "calls").read_text()
         self.assertIn("editor-build --refresh --link", calls)
-        self.assertLess(calls.index("-Action package-dir"), calls.index("-Action s3h-package"))
-        self.assertTrue((s3h / "jtS3H-win32-x64/win-unpacked/Scratch 3.exe").exists())
+        self.assertLess(calls.index("-Action package-dir"), calls.index("s3h-build"))
+        self.environment["FAIL_S3H_BUILD"] = "yes"
+        result = self.run_command("build", "s3h")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("s3h packaging failed", result.stderr)
+        self.assertIn("s3h failure", (self.addon / "logs/build_s3h.log").read_text())
 
     def test_start_s3h_does_not_build_and_port_conflicts_abort(self):
         s3h = self.desktop.parent / "s3h"
@@ -818,9 +806,10 @@ class WindowsCommandsTests(unittest.TestCase):
             if name == "scratch-desktop":
                 shutil.rmtree(repository / "node_modules")
             subprocess.run(["git", "init", "-q", str(repository)], check=True)
-        s3h_bin = self.desktop.parent / "s3h/node_modules/.bin"
-        s3h_bin.mkdir(parents=True)
-        (s3h_bin / "rimraf").touch()
+        (self.desktop.parent / "s3h/scripts").mkdir()
+        (self.desktop.parent / "s3h/scripts/install-external-apps.sh").write_text(
+            'echo "external apps $*" >> "$CALLS"\n'
+        )
         (self.desktop.parent / "scratch-editor/.nvmrc").write_text("20\n")
         nvm = self.root / "nvm"
         nvm.mkdir()
@@ -834,12 +823,14 @@ class WindowsCommandsTests(unittest.TestCase):
             env=self.environment, capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("external apps ", (self.root / "calls").read_text())
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 5)
         self.assertIn("setup-windows-node.ps1", calls[0])
-        self.assertTrue(all(line.endswith("-Action install") for line in calls[1:]))
+        self.assertTrue(all(line.endswith("-Action install") for line in calls[1:4]))
+        self.assertIn(str(self.desktop.parent / "s3h"), (self.root / "paths").read_text().splitlines())
         self.assertNotIn("linux-npm", "\n".join(calls))
-        linux_bin = self.desktop / "node_modules/.bin"
+        linux_bin = self.desktop.parent / "s3h/node_modules/.bin"
         linux_bin.mkdir(parents=True)
         (linux_bin / "rimraf").touch()
         result = subprocess.run(
@@ -848,6 +839,7 @@ class WindowsCommandsTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("may be for Linux", result.stderr)
+        self.assertIn(str(self.desktop.parent / "s3h"), result.stderr)
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

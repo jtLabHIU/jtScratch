@@ -57,13 +57,15 @@ class ScriptValidationTests(unittest.TestCase):
             root = Path(temporary)
             addon = root / "jtScratch"
             addon.mkdir()
+            (addon / "scripts").mkdir()
             commands = root / "commands"
             commands.mkdir()
             calls = root / "calls"
             for name, body in (
                 ("sudo", 'echo "sudo $*" >> "$CALLS"'),
                 ("dpkg", "echo i386"),
-                ("npm", 'echo "npm $*" >> "$CALLS"'),
+                ("npm", 'echo "npm $* in $PWD" >> "$CALLS"; '
+                 'if [ "${PWD##*/}" == "s3h" ] && [ -n "$FAIL_S3H" ]; then exit 1; fi'),
             ):
                 command = commands / name
                 command.write_text(f"#!/usr/bin/env bash\n{body}\n")
@@ -142,21 +144,39 @@ class ScriptValidationTests(unittest.TestCase):
                 ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone"],
                 env=environment, capture_output=True, text=True,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 10, result.stderr)
             self.assertIn("nvm install 20", calls.read_text())
             self.assertEqual(calls.read_text().count("npm install"), 2)
-            self.assertFalse((addon / "logs/install_s3h.log").exists())
+            self.assertIn("Skipping missing repository", (addon / "logs/install_s3h.log").read_text())
             (target / "s3h").mkdir()
+            result = subprocess.run(
+                ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone"],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("not a Git repository", result.stderr)
+            subprocess.run(["git", "init", "-q", str(target / "s3h")], check=True)
+            (target / "s3h/scripts").mkdir()
+            (target / "s3h/scripts/install-external-apps.sh").write_text('echo "external apps" >> "$CALLS"\n')
             self.assertIn("Installing packages required", (addon / "logs/install_scratch-desktop.log").read_text())
             (addon / "repos").unlink()
+            before_npm = calls.read_text().count("npm install")
             result = subprocess.run(
                 ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone", str(target)],
                 env=environment, capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((addon / "repos").resolve(), target)
-            self.assertEqual(calls.read_text().count("npm install"), 4)
-            self.assertFalse((addon / "logs/install_s3h.log").exists())
+            self.assertEqual(calls.read_text().count("npm install"), before_npm + 3)
+            self.assertIn(f"npm install in {target / 's3h'}", calls.read_text())
+            self.assertNotIn("external apps", calls.read_text())
+            environment["FAIL_S3H"] = "yes"
+            result = subprocess.run(
+                ["bash", str(ADDON_DIR / "scripts/install"), "--no-clone", str(target)],
+                env=environment, capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not install s3h dependencies", result.stderr)
 
     def test_addonman_starts_shell_when_repositories_are_missing(self):
         manager = ADDON_DIR.parent / "scripts/addonman"
@@ -277,6 +297,7 @@ class ScriptValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "jtScratch").mkdir()
+            (root / "jtScratch/scripts").mkdir()
             commands = root / "commands"
             commands.mkdir()
             git = shutil.which("git")
@@ -317,6 +338,7 @@ class ScriptValidationTests(unittest.TestCase):
                 [
                     "https://github.com/jtLabHIU/scratch-editor.git",
                     "https://github.com/jtLabHIU/scratch-desktop.git",
+                    "https://github.com/jtLabHIU/s3h.git",
                 ],
             )
 
@@ -338,7 +360,8 @@ class ScriptValidationTests(unittest.TestCase):
                 ["https://github.com/jtLabHIU/scratch-desktop.git"],
             )
             self.assertTrue((existing / "scratch-desktop/.git").is_dir())
-            self.assertFalse((root / "repos/s3h").exists())
+            self.assertTrue((root / "repos/s3h/.git").is_dir())
+            self.assertIn("Using existing repository", (root / "jtScratch/logs/install_s3h.log").read_text())
             self.assertNotIn("ACTION REQUIRED", result.stderr)
 
     def test_windows_activation_passes_no_clone_to_installer(self):
@@ -447,6 +470,15 @@ class ScriptValidationTests(unittest.TestCase):
 
             calls.write_text("")
             nvmrc.write_text("24.23.0\n")
+            environment["INSTALL_STATUS"] = "10"
+            result = activate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Skipping the Windows Desktop update", result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["install --no-clone", "shell activated"])
+            self.assertFalse((addon / "logs/node-update.state").exists())
+
+            calls.write_text("")
+            environment["INSTALL_STATUS"] = "0"
             environment["REBUILD_STATUS"] = "1"
             result = activate()
             self.assertNotEqual(result.returncode, 0)
@@ -557,15 +589,17 @@ class ScriptValidationTests(unittest.TestCase):
     def test_unknown_subcommand_reports_error_on_stderr(self):
         environment = os.environ.copy()
         environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)
-        result = subprocess.run(
-            ["bash", str(ADDON_DIR / "scripts/jtScratch"), "not-a-subcommand"],
-            env=environment,
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("not-a-subcommand", result.stderr)
-        self.assertEqual(result.stdout, "")
+        for subcommand in ("not-a-subcommand", "build-linked"):
+            with self.subTest(subcommand=subcommand):
+                result = subprocess.run(
+                    ["bash", str(ADDON_DIR / "scripts/jtScratch"), subcommand],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(subcommand, result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_lowercase_launcher_alias_forwards_arguments(self):
         environment = os.environ.copy()
@@ -586,7 +620,7 @@ class ScriptValidationTests(unittest.TestCase):
             root = Path(temporary)
             repos = root / "repos"
             logs = root / "logs"
-            repository = repos / "s3h"
+            repository = repos / "scratch-desktop"
             repository.mkdir(parents=True)
             logs.mkdir()
             (repository / ".git").mkdir()
@@ -602,7 +636,7 @@ class ScriptValidationTests(unittest.TestCase):
             command = (
                 'set -o pipefail; bash() { echo "mock npm install"; }; '
                 'source <(sed -n \'/^install_repository() {$/,/^}$/p\' "$INSTALL_SCRIPT"); '
-                'install_repository s3h example'
+                'install_repository scratch-desktop example'
             )
             result = subprocess.run(
                 ["bash", "-c", command], env=environment, capture_output=True, text=True

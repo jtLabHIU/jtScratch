@@ -17,7 +17,6 @@
 - `scripts/install` はリポジトリ、Node.js/nvm、OS依存パッケージを準備します。
 - `scripts/activate` は `.nvmrc` に指定されたNode.jsを有効化し、対話シェルを起動します。
 - `scripts/build` はeditor、s3h、Desktop、配布物を対象にビルドします。
-- `scripts/build-linked` は `build desktop` の互換エイリアスです。
 - `scripts/build-editor.sh` はGUIと指定された関連workspaceをビルドし、必要に応じてDesktopにリンクします。
 - `scripts/start` はeditor、s3h、Desktopを対象に開発用の実行を開始します。
 - `scripts/operation-locks.sh` は対象ごとの同時実行を制限します。
@@ -25,7 +24,7 @@
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
 
-内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。`s3h` の取得と依存関係は現在インストーラーでは準備しません。
+内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。
 
 - `repos/scratch-editor`: https://github.com/jtLabHIU/scratch-editor.git
 - `repos/scratch-desktop`: https://github.com/jtLabHIU/scratch-desktop.git
@@ -50,7 +49,6 @@ jtScratch build [editor] [--rebuild|--refresh]
 jtScratch build desktop [--refresh]
 jtScratch build s3h
 jtScratch build dist
-jtScratch build-linked   # build desktopの互換エイリアス
 jtScratch start [editor] [--rebuild|--refresh]
 jtScratch start s3h
 jtScratch start desktop
@@ -79,7 +77,6 @@ jtScratch build [editor] [--rebuild|--refresh]
 jtScratch build desktop [--refresh]
 jtScratch build s3h
 jtScratch build dist
-jtScratch build-linked
 
 # editor、s3h、Desktopの起動
 jtScratch start [editor] [--rebuild|--refresh]
@@ -120,7 +117,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 
 ## インストール仕様
 
-- リポジトリ取得順は `scratch-editor`、`scratch-desktop` です。`s3h` の取得・依存関係の準備は保留し、既存の `s3h` があっても処理しません。有効化時も `s3h` を必須としません。分析は `tests/s3h_migration_issue.md` を参照してください。
+- リポジトリ取得順は `scratch-editor`、`scratch-desktop`、`s3h` です。有効化時は `s3h` を必須としません。分析は `migration/s3h_migration_issue.md` を参照してください。
 - `scripts/install` が実際のクローン先を準備し、`repos/` のシンボリックリンクを作成します。リンクを配置するファイルシステムはNTFSなどシンボリックリンクをサポートする必要があることをユーザーに案内します。
 - `--no-clone` なしの `jtScratch install` は、不足しているリポジトリをクローンします。`--no-clone` を指定した場合は、不足しているリポジトリをクローンしません。
 - `--no-clone` を指定し、クローン先が指定されておらず `repos` のリンクが既にある場合は、そのリンク先を利用します。クローン先の指定が既存のリンク先と異なる場合はエラーとし、既存のリンク先は変更しません。
@@ -128,6 +125,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - 対象ディレクトリが存在する場合は再cloneせず、Gitリポジトリとして利用します。
 - 既存ディレクトリがGitリポジトリでない場合は、誤った上書きをせずエラーにします。
 - 各リポジトリのログは別々に `logs/install_<repository-name>.log`へ保存します。
+- `ETROBO_OS=win` ではs3h側の `scripts/install-external-apps.sh` を呼び出して外部アプリを準備します。他のOSでは呼び出しません。取得方法、依存コマンド、検証、ライセンスはs3h側で管理します。
 - ビルドに必要な基本パッケージは、エージェントが必要に応じて判断します。
 - Windows Electronビルドに必要なパッケージも、エージェントが必要に応じて判断します。
 - WSLでは、Linux側のnvm/Node.js環境を準備し、そのインストール完了後、Windows側でのデバッグに必要なNode.js環境を別途用意したPowerShellスクリプトで準備します。Node.jsのバージョン管理にはnvmを使用します。
@@ -159,10 +157,11 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 
 - `jtScratch build [editor]` はGUIをビルドし、`--rebuild` はVMも、`--refresh` は関連workspaceもビルドします。
 - `jtScratch start [editor]` はwebpackによるGUIのコンパイルを使い、外部ブラウザを開きます。`--rebuild` と `--refresh` は起動前にVMまたは関連workspaceをビルドします。
-- `jtScratch build desktop` はVM・GUIをビルドしてDesktopにリンクし、Desktopをコンパイルします。`--refresh` では関連workspaceもビルドします。`jtScratch start desktop` は毎回 `build desktop` を実行します。`build-linked` は `build desktop` の互換エイリアスです。
+- `jtScratch build desktop` はVM・GUIをビルドしてDesktopにリンクし、Desktopをコンパイルします。`--refresh` では関連workspaceもビルドします。`jtScratch start desktop` は毎回 `build desktop` を実行します。
 - `jtScratch build s3h` は既存のDesktop `dist/win-unpacked` とs3hを合わせ、`jtScratch build dist` はDesktopも作り直したうえで配布ディレクトリを生成します。既存の `s3h/jtS3H-win32-x64` は上書きされます。
+- s3hのローカル実行用出力の検証と組み立てはs3h側の `scripts/build.command` に任せ、jtScratchはDesktop成果物のパスと上書き指定を渡します。他者への再配布時には別途ライセンスと対応ソースの条件を確認します。
 - `jtScratch start s3h` はElectronでソースを直接実行し、変更時に自動再起動します。s3hの正常終了時は監視も終了し、異常終了時はソース変更を待って再起動します。editorとs3hは別々に起動します。
-- GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。s3hの依存関係は事前に別途準備します。
+- GUIリンクは残り、生成物、Windows npmのグローバルリンク、scratch-desktopの依存関係を変更し、外部通信を行う場合があります。s3hの依存関係は事前に準備します。
 - s3hのパッケージ生成はelectron-builderでネイティブ依存関係を再ビルドし、`node_modules` を変更する場合があります。
 - Bashが処理を制御し、Windows npmや変更監視にPowerShellを使用します。
 - ビルドログはリポジトリごとに `logs/build_<repository-name>.log` へ保存し、ビルドのたびに同じファイルを上書きします。

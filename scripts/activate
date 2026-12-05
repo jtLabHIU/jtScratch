@@ -181,11 +181,16 @@ if [ "$ETROBO_OS" == "win" ] && [ -z "$incomplete_activation" ]; then
         fi
         if [ -z "$install_completed" ]; then
             "$addon_dir/scripts/install" --no-clone
-            if [ "$?" != "0" ]; then
+            install_status="$?"
+            if [ "$install_status" == "10" ]; then
+                incomplete_activation="incomplete"
+                echo "Warning: Skipping the Windows Desktop update until the installation is complete." >&2
+            elif [ "$install_status" != "0" ]; then
                 echo "Error: Could not prepare the Node.js update with jtScratch install --no-clone." >&2
                 exit 1
+            else
+                install_completed="completed"
             fi
-            install_completed="completed"
         fi
     fi
 fi

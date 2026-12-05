@@ -311,7 +311,7 @@ fi
 # Install the repositories in the specified order.
 install_repository "scratch-editor" "https://github.com/jtLabHIU/scratch-editor.git"
 install_repository "scratch-desktop" "https://github.com/jtLabHIU/scratch-desktop.git"
-# install_repository "s3h" "https://github.com/jtLabHIU/s3h.git"
+install_repository "s3h" "https://github.com/jtLabHIU/s3h.git"
 
 # Set up Windows Node.js after the Linux installation.
 if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
@@ -357,7 +357,7 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
         exit 1
     fi
     . "$addon_dir/scripts/windows-npm.sh"
-    for name in scratch-editor scratch-desktop; do
+    for name in scratch-editor scratch-desktop s3h; do
         repo_dir="$jt_scratch_repos/$name"
         if [ ! -d "$repo_dir" ]; then
             continue
@@ -378,6 +378,15 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
             exit 1
         fi
     done
+fi
+
+# Prepare Windows-only external applications after repository dependencies.
+if [ "$ETROBO_OS" == "win" ] && [ -d "$jt_scratch_repos/s3h" ]; then
+    log_file="$logs_dir/install_s3h.log"
+    if ! bash "$jt_scratch_repos/s3h/scripts/install-external-apps.sh" 2>&1 | tee -a "$log_file"; then
+        echo "Error: Could not prepare external applications for s3h. See $log_file" >&2
+        exit 1
+    fi
 fi
 
 if [ -n "$incomplete" ]; then

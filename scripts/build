@@ -86,38 +86,14 @@ build_desktop() {
 }
 
 build_s3h() {
-    local output="$s3h_dir/jtS3H-win32-x64"
     local desktop_output="$desktop_dir/dist/win-unpacked"
     local log_file="$logs_dir/build_s3h.log"
-    if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/package-windows.ps1" ] ||
-       [ ! -f "$s3h_dir/node_modules/.bin/electron-builder.cmd" ]; then
-        echo "Error: s3h or its Windows electron-builder dependency is missing. Prepare s3h with Windows npm first." >&2
-        return 1
-    fi
-    if [ ! -f "$desktop_output/Scratch 3.exe" ]; then
-        echo "Error: Windows Desktop package not found: $desktop_output. Run jtScratch build dist first." >&2
-        return 1
-    fi
-    if [ -L "$output" ]; then
-        echo "Error: Refusing to overwrite a symbolic link: $output" >&2
-        return 1
-    fi
     if ! : > "$log_file"; then echo "Error: Could not write build log: $log_file" >&2; return 1; fi
     echo "Packaging s3h. Log: $log_file" | tee -a "$log_file" || return 1
-    if ! windows_npm "$s3h_dir" s3h-package 2>&1 | tee -a "$log_file"; then
+    if ! bash "$s3h_dir/scripts/build.command" --overwrite "$desktop_output" 2>&1 | tee -a "$log_file"; then
         echo "Error: s3h packaging failed. See $log_file" >&2
         return 1
     fi
-    if [ ! -f "$output/jtS3H.exe" ] || [ ! -d "$output/resources/app/asset" ]; then
-        echo "Error: s3h package is incomplete. See $log_file" >&2
-        return 1
-    fi
-    if ! cp -R -- "$output/resources/app/asset" "$output/asset" ||
-       ! cp -R -- "$desktop_output" "$output/win-unpacked"; then
-        echo "Error: Could not assemble s3h package in $output. See $log_file" >&2
-        return 1
-    fi
-    echo "s3h package created: $output"
 }
 
 case "$target" in
