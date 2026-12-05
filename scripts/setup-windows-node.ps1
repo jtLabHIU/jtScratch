@@ -29,7 +29,8 @@ function Find-NvmExecutable {
         }
     }
 
-    $nvmCommand = Get-Command 'nvm.exe' -ErrorAction SilentlyContinue
+    # Get-Command returns every PATH match, so keep only the first one the shell would run.
+    $nvmCommand = Get-Command 'nvm.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -ne $nvmCommand) {
         return $nvmCommand.Source
     }
@@ -60,7 +61,8 @@ try {
             throw 'nvm-windows is not installed. Run jtScratch install first.'
         }
 
-        $wingetCommand = Get-Command 'winget.exe' -ErrorAction SilentlyContinue
+        $wingetCommand = Get-Command 'winget.exe' -ErrorAction SilentlyContinue |
+            Select-Object -First 1
         if ($null -eq $wingetCommand) {
             throw 'winget is not available. Install nvm-windows and retry.'
         }

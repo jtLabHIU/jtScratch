@@ -17,32 +17,52 @@ param (
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Prefer the command bundled with the nvm-activated Node.js in NVM_SYMLINK so a stray
+# globally installed copy elsewhere on PATH cannot shadow it, then fall back to the
+# first PATH match the shell would run.
+function Find-WindowsNodeCommand {
+    param ([Parameter(Mandatory = $true)][string]$Name)
+    if (-not [string]::IsNullOrWhiteSpace($env:NVM_SYMLINK)) {
+        $candidate = Join-Path $env:NVM_SYMLINK $Name
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return $candidate
+        }
+    }
+    $command = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($null -ne $command) {
+        return $command.Source
+    }
+    return $null
+}
+
 try {
     . (Join-Path $PSScriptRoot 'windows-environment.ps1')
     Update-EnvironmentFromRegistry
-    $npm = Get-Command 'npm.cmd' -CommandType Application -ErrorAction SilentlyContinue
+    $npm = Find-WindowsNodeCommand 'npm.cmd'
     if ($null -eq $npm) {
         throw 'Windows npm is not available. Run jtScratch install first.'
     }
 
     # Hash the actual Windows build environment without exposing its values.
     if ($Action -eq 'build-info') {
-        $node = Get-Command 'node.exe' -CommandType Application -ErrorAction SilentlyContinue
+        $node = Find-WindowsNodeCommand 'node.exe'
         if ($null -eq $node) {
             throw 'Windows Node.js is not available. Run jtScratch install first.'
         }
         Push-Location -LiteralPath $Directory
         try {
-            $nodeVersion = & $node.Source '--version'
+            $nodeVersion = & $node '--version'
             if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Windows Node.js version.' }
-            $npmVersion = & $npm.Source '--version'
+            $npmVersion = & $npm '--version'
             if ($LASTEXITCODE -ne 0) { throw 'Could not determine the Windows npm version.' }
         }
         finally {
             Pop-Location
         }
         $environment = [Environment]::GetEnvironmentVariables()
-        $values = @($node.Source, $nodeVersion, $npm.Source, $npmVersion)
+        $values = @($node, $nodeVersion, $npm, $npmVersion)
         foreach ($name in @($environment.Keys | Sort-Object)) {
             $values += "$name=$($environment[$name])"
         }
@@ -96,7 +116,7 @@ try {
         }
         # Avoid replacing a global GUI package or link owned by another checkout.
         if ($Action -eq 'gui-register') {
-            $globalRoot = & $npm.Source 'root' '-g'
+            $globalRoot = & $npm 'root' '-g'
             if ($LASTEXITCODE -ne 0 -or -not $globalRoot) {
                 throw 'Could not locate the Windows npm global package directory.'
             }
@@ -121,7 +141,7 @@ try {
             $status = 0
         }
         else {
-            & $npm.Source @npmArgs
+            & $npm @npmArgs
         }
         if ($Action -ne 's3h-start') { $status = $LASTEXITCODE }
     }

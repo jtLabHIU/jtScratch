@@ -854,8 +854,11 @@ class WindowsCommandsTests(unittest.TestCase):
         temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
         with tempfile.TemporaryDirectory(prefix="jtScratch npm ", dir=temporary_parent) as temporary:
             root = Path(temporary)
-            for name in ("windows-npm.ps1", "windows-environment.ps1"):
-                shutil.copyfile(ROOT / "scripts" / name, root / name)
+            shutil.copyfile(ROOT / "scripts/windows-npm.ps1", root / "windows-npm.ps1")
+            # Point NVM_SYMLINK at the test root so the mock npm is preferred over real copies.
+            (root / "windows-environment.ps1").write_text(
+                "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = $env:JTS_TEST_ROOT }\n"
+            )
             (root / "npm.cmd").write_bytes(
                 b"@echo off\r\necho mock npm %*\r\necho NODE_ENV=%NODE_ENV%\r\nexit /b 7\r\n"
             )
@@ -871,8 +874,6 @@ class WindowsCommandsTests(unittest.TestCase):
             ):
                 with self.subTest(action=action):
                     command = (
-                        "function Get-Command { param($Name, $CommandType) "
-                        "if ($Name -eq 'npm.cmd') { return @{ Source = (Join-Path $env:JTS_TEST_ROOT 'npm.cmd') } } }; "
                         "& (Join-Path $env:JTS_TEST_ROOT 'windows-npm.ps1') "
                         f"-Directory $env:JTS_TEST_ROOT -Action {action}; exit $LASTEXITCODE"
                     )
@@ -896,8 +897,11 @@ class WindowsCommandsTests(unittest.TestCase):
         temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
         with tempfile.TemporaryDirectory(prefix="jtScratch info ", dir=temporary_parent) as temporary:
             root = Path(temporary)
-            for name in ("windows-npm.ps1", "windows-environment.ps1"):
-                shutil.copyfile(ROOT / "scripts" / name, root / name)
+            shutil.copyfile(ROOT / "scripts/windows-npm.ps1", root / "windows-npm.ps1")
+            # Clear NVM_SYMLINK so resolution falls back to the mocked Get-Command below.
+            (root / "windows-environment.ps1").write_text(
+                "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = '' }\n"
+            )
             (root / "version.cmd").write_bytes(b"@echo off\r\necho mock-version\r\n")
             environment = os.environ.copy()
             environment["JTS_TEST_ROOT"] = subprocess.check_output(
@@ -934,8 +938,11 @@ class WindowsCommandsTests(unittest.TestCase):
         temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
         with tempfile.TemporaryDirectory(prefix="jtScratch link ", dir=temporary_parent) as temporary:
             root = Path(temporary)
-            for name in ("windows-npm.ps1", "windows-environment.ps1"):
-                shutil.copyfile(ROOT / "scripts" / name, root / name)
+            shutil.copyfile(ROOT / "scripts/windows-npm.ps1", root / "windows-npm.ps1")
+            # Point NVM_SYMLINK at the test root so the mock npm is preferred over real copies.
+            (root / "windows-environment.ps1").write_text(
+                "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = $env:JTS_TEST_ROOT }\n"
+            )
             (root / "packages/scratch-gui").mkdir(parents=True)
             (root / "global/@scratch/scratch-gui").mkdir(parents=True)
             (root / "npm.cmd").write_bytes(
@@ -948,8 +955,6 @@ class WindowsCommandsTests(unittest.TestCase):
             ).strip()
             environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_ROOT"]))
             command = (
-                "function Get-Command { param($Name, $CommandType) "
-                "if ($Name -eq 'npm.cmd') { return @{ Source = (Join-Path $env:JTS_TEST_ROOT 'npm.cmd') } } }; "
                 "& (Join-Path $env:JTS_TEST_ROOT 'windows-npm.ps1') "
                 "-Directory $env:JTS_TEST_ROOT -Action gui-register; exit $LASTEXITCODE"
             )
