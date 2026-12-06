@@ -75,11 +75,14 @@ s3hソースはブランチ間で変更されていない。ただし依存関�
   インストール、実行、Scratch連携、BluetoothやTelloの実機動作は検証していない。
   上記の通信・依存関係の課題と併せて確認する。
 
-## 現在のインストール失敗
+## 移行前のインストール失敗
 
-[インストールログ](../logs/install_s3h.log)では、WindowsのNode.js 24.22.2に対応する `@abandonware/bluetooth-hci-socket` のビルド済みバイナリが見つからず、ソースビルドに移行している。その後、Windows側のPythonが見つからずビルドに失敗した。最終的には `@abandonware/noble` の `node-gyp rebuild` が失敗し、npmインストール全体が終了コード1で終了している。
+調査時のインストールログでは、WindowsのNode.js 24.22.2に対応する `@abandonware/bluetooth-hci-socket` のビルド済みバイナリが見つからず、ソースビルドに移行した。その後、Windows側のPythonが見つからずビルドに失敗した。最終的には `@abandonware/noble` の `node-gyp rebuild` が失敗し、npmインストール全体が終了コード1で終了した。ログはインストールのたびに更新される。
 
 PythonとWindows用C++ビルドツールを用意しても、古いネイティブモジュールがNode.js 24や更新後のElectronで動作する保証はない。Electronに組み込むネイティブモジュールは、必要に応じてElectron向けに再ビルドする。[Electron公式説明](https://www.electronjs.org/docs/latest/tutorial/using-native-node-modules)
+
+その後、Bluetooth依存を除外し、Windowsでインストールとs3hの起動を確認した。
+Bluetooth機能を再び利用する場合のビルド・実機検証は保留中。
 
 ## 直接依存関係
 
@@ -97,9 +100,9 @@ PythonとWindows用C++ビルドツールを用意しても、古いネイティ�
 | [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 更新済み・実機未検証 | 1.0.0に更新。日本語Windowsでループバックと模擬応答を確認した。Tello実機と他OSは未検証。 |
 | [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 対応済み | 0.7.3に更新。Windows Node.jsとElectronでjtShellの文字コード変換を確認した。 |
 | [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 対応済み | テスト用ファイルをNode.js標準 `fetch` に置き換え、直接依存から削除。ローカルHTTP応答を検証した。 |
-| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 方針決定・未実装 | 全OSで使用をやめ、直接依存から削除する方針。WindowsではWiFiManagerとnetshに置き換え、Windows以外ではWi-Fi操作を失敗させる。詳細は下記のWi-Fiの項を参照。 |
+| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 置換済み・実機検証一部未完了 | 直接依存から削除し、WindowsではWiFiManagerとnetshに置換。Windows以外のWi-Fi操作は未対応。Tello実機との接続、日本語SSID、接続・切断は未検証。詳細は下記のWi-Fiの項を参照。 |
 | [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 対応済み | インストール済みの3.1.0が最新版のため、更新せず維持する。 |
-| [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 未対応 | 標準 `child_process` への置換を検討し、終了コードや出力形式の違いを確認する。 |
+| [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 置換済み・互換性一部未検証 | `jtShell.js` の同期実行を標準 `child_process.spawnSync` に置き換え、直接依存から削除。呼び出し側と模擬テストを更新したが、旧APIとの完全な互換性は未検証。 |
 | [electron-packager](https://registry.npmjs.org/electron-packager/latest) | ^15.1.0 | 17.1.2 | 対応済み | Scratch Desktopと同じelectron-builder 26.18.0に移行。ASARを使用せず従来のフォルダー形式で生成する。 |
 
 [package-lock.json](../repos/s3h/package-lock.json) はElectronとパッケージャーの更新時に
@@ -143,12 +146,16 @@ BMPの各コード単位のエンコード結果を旧版と比較し、一致�
 
 調査日: 2026年12月2日。[helper.js](../repos/scratch-editor/packages/scratch-vm/src/io/helper.js) と
 [jtWebSockRepeater.js](../repos/s3h/src/jtWebSockRepeater.js) を照合した。s3hは上記の `1607130`、
-helperはscratch-editorの `d903cd9ec` 時点。以下の「推奨」は検討案であり、実装や採用を決定した仕様ではない。
-s3hは準備保留中のため、実サービスや実機を使った検証は行っていない。
+helperはscratch-editorの `d903cd9ec` 時点。以下の表は調査当時の実装と検討案であり、
+現在の実装とは異なる箇所がある。
+
+その後、helperの再接続と要求のタイムアウト処理を実装し、Meshの状態破棄に対応した。
+Windowsでeditorとs3hを接続し、jtMeshのホスト開始・終了を確認した。別端末との
+Mesh通信やTello実機は未検証。タイムアウトや失敗時の挙動には引き続き検証が必要。
 
 #### 通信形式と処理
 
-| 項目 | 現在の仕様・実装 | 推奨する方向 |
+| 項目 | 調査時の仕様・実装 | 推奨する方向 |
 |---|---|---|
 | 接続先 | helperは生成時に `ws://localhost:5963/jtS3H` へ接続を試みる。s3hの起動設定もポート5963。サーバーはパスを指定していない。 | 既存接続先を維持する。パスや接続先を変更する場合は両端の互換性を確認する。 |
 | 要求 | テキスト `commID:target:type:command`。s3hは先頭3区切り以降を再結合するため、command内の `:` は保持される。 | 既存形式を維持し、不正な形式の扱いを両端で明確にする。別形式への移行は互換性・バージョン交渉を検討する。 |
@@ -163,7 +170,7 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 #### helper APIと互換性
 
-| API・項目 | 現在の仕様・問題 | 推奨する方向 |
+| API・項目 | 調査時の仕様・問題 | 推奨する方向 |
 |---|---|---|
 | `open(param)` | 接続成功で `true`、失敗・5秒のタイムアウトで `false`。接続中は同じPromiseを返し、接続済みの場合は成功を返す。この場合、新しい `param` は反映されない。 | 成否を明確にしつつ、旧実装と異なる接続中・接続済みでの引数の扱いについて互換性を確認する。 |
 | `waitReadyState()` | 自分では接続を開始せず、最大5秒待ち、接続状態を真偽値で返す。 | メソッドと戻り値を維持する。接続前・接続中・失敗時の挙動を回帰テストする。 |
@@ -176,9 +183,8 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 #### 残る問題と検証
 
-- **覚書:** `request()` のタイムアウト処理の修正は、既存の動作への影響を避けるため現時点では見送る。後日、呼び出し側の失敗処理とあわせて対応し、APIの下位互換性を確認する。それまでは無応答時に待ち続ける問題が残る。
-- `request()` のタイムアウトを単に1ms/10秒で有効化せず、s3hのキューとデバイス待ちを踏まえて値と失敗時APIを決める。拡張側の明示的な `1000ms` 指定も確認する。
-- jtMesh・jtV2micro:bit・jtTelloの呼び出し側は、`request()` の戻り値そのものが `false` の場合を明示的に扱っていない。`false.message` や `false.result` は `undefined` になり、失敗理由が失われる。jtTelloの `connect()` は最初の要求結果を確認せず次の要求を送る。jtHTTPはhelperの `request()` を呼び出していない。
+- `request()` は無応答や切断時に待機を終了し `false` を返す。既定の1ms/10秒と拡張側の明示的な `1000ms` が、s3hのキュー待ちやデバイス応答に適切か引き続き確認する。
+- jtMesh・jtV2micro:bitは `false` を失敗応答に変換する。jtTelloの失敗時の扱いは引き続き確認が必要で、`connect()` は最初の要求結果を確認せず次の要求を送る。jtHTTPはhelperの `request()` を呼び出していない。
 - jtHTTPは未導入の `nets` を読み込み、拡張機能の生成時に外部URLへテスト通信する。旧版での動作も未確認のためVMへの登録は見送り、依存関係と通信の扱いは後日検討する。GUIには項目が残っているが、現時点ではVMの組み込み拡張として利用できない。jtV2micro:bitは旧コードのままVMへ登録したが、カテゴリー名などを除きMesh関連のブロックと処理を持ち、micro:bit固有のBluetooth操作は含まれない。GUIの説明との相違は後日確認する。
 - jtHTTPとjtMeshは同じ画像URLを選択キーに使っていたため、jtMeshの選択時にもjtHTTPが
   選ばれ、読み込みに失敗していた。jtHTTP用の画像を別パスに用意し、見た目は変えずに
@@ -195,7 +201,7 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 - s3hのMesh受信はTCP受信データをそのまま1フレームとして解析し、空白区切りで値を分割する。分割・連結受信や空白を含む値を検証する。
 - helperの不正JSON処理、複数要求・順不同応答、遅延応答、切断・再接続、複数VMの独立性を確認する。
 - 既存helperにはlintエラーが残る。段階的に修正し、APIや通信の変更と書式変更を区別する。
-- 単体テストでは模擬WebSocketを使用する。両端を組み合わせたテストと実機テストはs3hの環境準備後に実施する。
+- 単体テストでは模擬WebSocketを使用する。Windowsでeditorとs3hのMeshホスト開始・終了を確認したが、別端末との通信やTello実機は未検証。
 
 #### 変数通知の移植に向けた調査
 
@@ -525,14 +531,16 @@ GUIリンクは残るため、以後の `jtScratch start` とDesktopビルドに
 
 **現行コマンド:** `jtScratch build desktop` に上記手順を統合し、Desktopのコンパイルを
 productionモードに変更した。`build-linked` は削除した。
-`jtScratch start` は必要に応じてGUIを再ビルドし、開発サーバーを起動する。
+`jtScratch start` は開発サーバー自身のコンパイルでGUIを更新する。
 production設定のWindows向けビルドは成功し、パッケージ内のmainがローカルのrendererを
 参照することと、jt拡張のコードを含むことを確認した。配布物の単独起動は
 ユーザーがWindows上で確認した。
 
 ### テスト
 
-[package.json](../repos/s3h/package.json) の `npm test` は未実装。更新前に少なくとも起動・終了、WebSocket要求・応答、Wi-Fi関連処理の確認方法を用意する。Bluetoothを維持する場合は実機テストも必要。
+[package.json](../repos/s3h/package.json) の `npm test` は未実装だが、個別の模擬テストと
+Windowsでの起動・WebSocket・一部のWi-Fi操作を検証した。Wi-Fiの接続・切断やTello実機、
+別端末とのMesh通信は未検証。Bluetoothを利用する場合は依存関係と実機テストも必要。
 
 ## 推奨する進め方
 
