@@ -182,7 +182,7 @@ case "$target" in
         ;;
     s3h)
         if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/node_modules/electron/dist/electron.exe" ]; then
-            echo "Error: s3h or its Windows Electron executable is missing. See the s3h installation instructions." >&2
+            echo "Error: s3h or its Windows Electron executable is missing. Run jtScratch install first." >&2
             exit 1
         fi
         record_start s3h || exit 1

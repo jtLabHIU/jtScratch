@@ -211,20 +211,19 @@ s3hは準備保留中のため、実サービスや実機を使った検証は�
 
 ### Wi-FiとWindowsの文字コード
 
-[jtWiFi.js](../repos/s3h/src/jtWiFi.js) の説明には、非英語Windows環境で `wifi-control` の `node_modules` を手修正して `jtShell` を使わせる指示が残っている。この指示の現行環境での有効性は未検証であり、再インストールで変更が失われるため、日本語Windows対応をs3h側で管理できる方法を検討する。Wi-Fiスキャン、接続、文字コード変換を確認する。ARPとpingの手修正は不要としたが、生出力の制約は上記を参照。
+[jtWiFi.js](../repos/s3h/src/jtWiFi.js) から `wifi-control` の利用を削除し、`node_modules` を手修正させる旧説明も撤去した。文字化けを防ぐ責務は [jtShell.js](../repos/s3h/src/jtShell.js) が担い、文字コード対応の方針を決める際は事前にユーザーに確認する。ARPとpingの手修正は不要としたが、生出力の制約は上記を参照。
 
 #### wifi-controlからWindows向け実装への移行
 
-`wifi-control` の最新版2.0.1は2017年公開で、現在の指定も同じ。更新だけでは
-上記の課題を解決できないため、次の方針とする。まだ実装していない。
+`wifi-control` の最新版2.0.1は2017年公開で、更新だけでは
+上記の課題を解決できないため、次の方針で実装した。
 
 - Windowsでは `wifi-control` と `WlanScan.exe` の使用をやめ、
   [WiFiManager](https://github.com/calanchenlins/WiFiManager) と `netsh` を
   [jtShell.js](../repos/s3h/src/jtShell.js) から呼び出す。
 - Windows以外ではWi-Fiに関するすべての操作を失敗させ、未対応であることを通知する。
   `wifi-control` や各OSのコマンドへフォールバックしない。
-- `wifi-control` はいずれのOSでも使用せず、置き換え後に直接依存から削除する。
-  現時点ではソースが読み込んでいるため、削除や対応完了はまだ行っていない。
+- `wifi-control` と `sync-exec` は直接依存から削除済み。
 - 以下のLinux・macOSの調査は将来の検討用に残すが、今回の対応には含めない。
 
 外部アプリのローカル実行準備として、`ETROBO_OS=win` の `jtScratch install` はWiFiManagerのWindows x64版を
@@ -235,9 +234,39 @@ MITライセンスと著作権表示を残す。ffplayはGyanの最新release es
 Zadigはlibwdiの最新GitHub releaseを取得しWindows署名とライセンスを確認する。
 各パッケージは再利用し、実行ファイルをassetへコピーする。Windows以外では取得しない。
 出力はローカル実行用であり、他者への再配布時は各ライセンスと対応ソースの条件を別途確認する。
-WiFiManagerを使うWi-Fi処理自体は未実装。
 
-以下は現行コードとコマンドの資料に基づく調査であり、置き換え後の実装や実動作は未検証。
+##### 実装と検証の記録（2026-12-06）
+
+WiFiアダプタ搭載のWindows実機（日本語環境、ACP=932）で検証した。
+Tello実機との接続、日本語SSID、`connect`・`disconnect` の実行は未検証。
+
+- WiFiManager v1.0.4（win-x64）の `show interface`・`scan`・`scan -m bssid` の動作、
+  終了コード（成功0・失敗1）、スキャン完了待機（約2.4〜3.9秒）を確認した。
+  位置情報許可による拒否はこの環境では発生しなかった。非表示SSIDは空文字列になる。
+- 出力エンコーディングはWindows Node.jsからのspawn（パイプ取得）で検証した。
+  直接spawnではWiFiManagerのローカライズ文がCP932になる。cmdの `chcp 65001` 前置で
+  netshは英語出力・WiFiManagerはUTF-8になり、PowerShell都度起動（約4倍のオーバーヘッド）と
+  同等の効果を約140〜220ms/回で得られるため、cmd方式を採用した。
+  netshの英語化は公式保証のない挙動のため、パースは最小限の項目に限定する。
+- [jtShell.js](../repos/s3h/src/jtShell.js) v3: Windowsコマンドの前に
+  `chcp <codepage>>nul` を実行する。`windowsHide` は独立したコンソールを保証しないため、
+  親コンソールへの影響は未検証。`sync-exec` を `spawnSync` に置き換え、
+  `execSync()` の出力処理を変更し、`spawn()` のデコード対応と `execPromise()` を
+  追加した。`decodePage` オプションは維持した。`spawn()` の分割文字や引数の扱い、
+  従来の戻り値との互換性は未検証。
+- 同じWindows環境の `ipconfig /all` は `chcp 65001` 後もCP932で出力されたため、
+  [jtNetUtil.js](../repos/s3h/src/jtNetUtil.js) の `decodePage: 932` は維持した。
+- [jtWiFi.js](../repos/s3h/src/jtWiFi.js) v2: スキャンはWiFiManagerの `scan --mode bssid`、
+  接続・切断・プロファイル操作はnetshを使用する。現在接続中のSSIDはWiFiManagerでは
+  取得できないため、`netsh wlan show interfaces` の英語出力から `State` と `SSID` のみを
+  パースして補完する。未保存SSIDへの接続はWLANプロファイルXML（open・WPA2PSK）を生成して
+  `netsh wlan add profile` で登録し、既存プロファイルは上書きしない。接続・切断要求後は
+  状態を最大10秒ポーリングして成否を確認する。公開APIと接続後のARP・ping・監視処理は維持した。
+- 実機で確認済み: `init`（スキャン30 BSSID・接続中インフラAPの記録とパスワード取得）、
+  状態取得と変化検出、SSID・MACによる `lookup`、プロファイルXMLの `netsh` 受理と
+  `_hasProfile` 判定（ダミーSSIDで追加・削除）、依存削除後のモジュールツリーのロード。
+
+以下は移行前の調査記録。
 
 現行の利用機能と、その周辺処理は次のとおり。
 
@@ -252,8 +281,8 @@ WiFiManagerを使うWi-Fi処理自体は未実装。
 `resetWiFi()` の実際の操作はOSで異なり、現行の `wifi-control` はWindowsで切断、
 LinuxでNetworkManagerのネットワーク全体の無効化・有効化、macOSでWi-Fi電源の
 オフ・オンを行う。移行時にどの範囲のリセットを維持するか、再接続や他の通信への
-影響を確認する。また `wifi-control` は `sync-exec` にも依存するが、
-[jtShell.js](../repos/s3h/src/jtShell.js) による直接利用は別途残る。
+影響を確認する。また `wifi-control` は `sync-exec` にも依存していたが、
+[jtShell.js](../repos/s3h/src/jtShell.js) の直接利用も `spawnSync` への置き換えで解消した。
 
 ##### Windows
 

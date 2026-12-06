@@ -430,7 +430,7 @@ class WindowsCommandsTests(unittest.TestCase):
         (s3h / "node_modules/electron/dist/electron.exe").unlink()
         result = self.run_command("start", "s3h")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("s3h installation instructions", result.stderr)
+        self.assertIn("Run jtScratch install first", result.stderr)
         self.assertNotIn("-Action s3h-start", (self.root / "calls").read_text())
 
         (self.root / "calls").unlink()
@@ -817,7 +817,19 @@ class WindowsCommandsTests(unittest.TestCase):
         self.mock("sudo", "exit 0")
         self.mock("dpkg", "echo i386")
         self.mock("npm", 'echo linux-npm >> "$CALLS"\nexit 1')
+        self.mock("powershell.exe", (
+            'printf "%s\\n" "$*" >> "$CALLS"\n'
+            'if [[ "$*" == *"-Action install-electron" ]]; then\n'
+            '    if [ "$FAIL_ACTION" = install-electron ]; then exit 7; fi\n'
+            '    if [ "$ELECTRON_MISSING" != yes ]; then\n'
+            '        mkdir -p "$(dirname "$ELECTRON_EXE")"\n'
+            '        touch "$ELECTRON_EXE"\n'
+            '    fi\n'
+            'fi\n'
+        ))
         self.environment["NVM_DIR"] = str(nvm)
+        electron = self.desktop.parent / "s3h/node_modules/electron/dist/electron.exe"
+        self.environment.update(ELECTRON_EXE=str(electron), ELECTRON_MISSING="")
         result = subprocess.run(
             ["bash", str(ROOT / "scripts/install"), "--no-clone"],
             env=self.environment, capture_output=True, text=True,
@@ -825,11 +837,38 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("external apps ", (self.root / "calls").read_text())
         calls = (self.root / "calls").read_text().splitlines()
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 6)
         self.assertIn("setup-windows-node.ps1", calls[0])
         self.assertTrue(all(line.endswith("-Action install") for line in calls[1:4]))
+        self.assertTrue(calls[4].endswith("-Action install-electron"))
+        self.assertTrue(electron.is_file())
         self.assertIn(str(self.desktop.parent / "s3h"), (self.root / "paths").read_text().splitlines())
         self.assertNotIn("linux-npm", "\n".join(calls))
+        (self.root / "calls").unlink()
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/install"), "--no-clone"],
+            env=self.environment, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("-Action install-electron", (self.root / "calls").read_text())
+
+        electron.unlink()
+        self.environment["FAIL_ACTION"] = "install-electron"
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/install"), "--no-clone"],
+            env=self.environment, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not install Windows Electron for s3h", result.stderr)
+        self.environment["FAIL_ACTION"] = ""
+        self.environment["ELECTRON_MISSING"] = "yes"
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/install"), "--no-clone"],
+            env=self.environment, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Windows Electron executable is still missing", result.stderr)
+        self.environment["ELECTRON_MISSING"] = ""
         linux_bin = self.desktop.parent / "s3h/node_modules/.bin"
         linux_bin.mkdir(parents=True)
         (linux_bin / "rimraf").touch()
@@ -840,6 +879,61 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("may be for Linux", result.stderr)
         self.assertIn(str(self.desktop.parent / "s3h"), result.stderr)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_helper_installs_and_checks_electron(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:TEMP)"], text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch electron ", dir=temporary_parent) as temporary:
+            root = Path(temporary)
+            shutil.copyfile(ROOT / "scripts/windows-npm.ps1", root / "windows-npm.ps1")
+            (root / "windows-environment.ps1").write_text(
+                "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = $env:JTS_TEST_ROOT }\n"
+            )
+            (root / "npm.cmd").write_bytes(b"@echo off\r\nexit /b 0\r\n")
+            (root / "node.cmd").write_bytes(
+                b'@echo off\r\n'
+                b'if "%JTS_NODE_MODE%"=="fail" exit /b 7\r\n'
+                b'if "%JTS_NODE_MODE%"=="missing" exit /b 0\r\n'
+                b'mkdir "%JTS_TEST_ROOT%\\node_modules\\electron\\dist"\r\n'
+                b'type nul > "%JTS_TEST_ROOT%\\node_modules\\electron\\dist\\electron.exe"\r\n'
+            )
+            installer = root / "node_modules/electron/install.js"
+            installer.parent.mkdir(parents=True)
+            installer.touch()
+            environment = os.environ.copy()
+            environment["JTS_TEST_ROOT"] = subprocess.check_output(
+                ["wslpath", "-w", str(root)], text=True,
+            ).strip()
+            environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_ROOT"]))
+            for mode, expected_error in (
+                ("fail", "Electron installation failed"),
+                ("missing", "Electron installation did not produce"),
+                ("success", None),
+            ):
+                with self.subTest(mode=mode):
+                    command = (
+                        f"$env:JTS_NODE_MODE = '{mode}'; "
+                        "function Get-Command { param($Name, $CommandType) "
+                        "if ($Name -eq 'node.exe') { return @{ Source = (Join-Path $env:JTS_TEST_ROOT 'node.cmd') } } }; "
+                        "& (Join-Path $env:JTS_TEST_ROOT 'windows-npm.ps1') "
+                        "-Directory $env:JTS_TEST_ROOT -Action install-electron; exit $LASTEXITCODE"
+                    )
+                    result = subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                        env=environment, capture_output=True, text=True, errors="replace",
+                    )
+                    if expected_error:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(expected_error, result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        self.assertTrue((root / "node_modules/electron/dist/electron.exe").is_file())
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

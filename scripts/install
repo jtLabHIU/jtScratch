@@ -377,6 +377,21 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
             echo "Error: Could not install Windows dependencies for $name. See $log_file" >&2
             exit 1
         fi
+        if [ "$name" == "s3h" ] && [ ! -f "$repo_dir/node_modules/electron/dist/electron.exe" ]; then
+            echo "Installing Windows Electron for s3h (network access may be required) ..." | tee -a "$log_file"
+            if [ "$?" != "0" ]; then
+                echo "Error: Could not write install log: $log_file" >&2
+                exit 1
+            fi
+            if ! windows_npm "$repo_dir" install-electron 2>&1 | tee -a "$log_file"; then
+                echo "Error: Could not install Windows Electron for s3h. See $log_file" >&2
+                exit 1
+            fi
+            if [ ! -f "$repo_dir/node_modules/electron/dist/electron.exe" ]; then
+                echo "Error: Windows Electron executable is still missing for s3h. See $log_file" >&2
+                exit 1
+            fi
+        fi
     done
 fi
 

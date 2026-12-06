@@ -16,7 +16,10 @@ including existing checkouts. Activation does not require s3h. On Windows this u
 Windows npm after installing Windows Node.js; the repository location must be
 on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
 sequentially (`--foreground-scripts`) to avoid races in native package caches;
-this may increase installation time. The installer reads
+this may increase installation time. If s3h's Windows Electron executable
+is missing after npm install, the installer runs Electron's installer with
+Windows Node.js; this may download Electron and modifies s3h's `node_modules`.
+The installer reads
 the Node.js version from `scratch-editor/.nvmrc`, installs and activates it
 with nvm, and installs nvm itself if needed. It uses `sudo apt` to install
 Git, curl, and the build tools required by native npm dependencies
@@ -121,9 +124,8 @@ replace the existing `jtS3H-win32-x64` output. They produce a directory, not
 an installer. s3h owns validation and assembly of its applications and their
 licenses; see the [s3h README](repos/s3h/README.md) for details. The output is
 for local use; check licenses and corresponding-source requirements before
-redistribution. If the Electron executable required by `start s3h` is missing
-after Windows npm install, run `node node_modules/electron/install.js` in s3h
-with Windows Node.js. Desktop packaging invokes
+redistribution. If the Electron executable required by `start s3h` is missing,
+run `jtScratch install` to prepare it. Desktop packaging invokes
 electron-builder's native dependency rebuild and may modify its dependencies.
 s3h uses the same electron-builder version, outputs an unpacked directory
 without ASAR, and may also rebuild and modify native dependencies.

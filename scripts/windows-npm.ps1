@@ -3,7 +3,7 @@ param (
     [Parameter(Mandatory = $true)]
     [string]$Directory,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('install', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
+    [ValidateSet('install', 'install-electron', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
         'start', 'workspace-start', 's3h-start', 'workspace-build', 'gui-clean', 'gui-dist',
         'gui-register', 'gui-link', 'build-info')]
     [string]$Action,
@@ -130,7 +130,26 @@ try {
                 }
             }
         }
-        if ($Action -eq 'package') {
+        if ($Action -eq 'install-electron') {
+            $node = Find-WindowsNodeCommand 'node.exe'
+            if ($null -eq $node) {
+                throw 'Windows Node.js is not available. Run jtScratch install first.'
+            }
+            $installer = Join-Path $Directory 'node_modules\electron\install.js'
+            if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
+                throw "Electron installer not found: $installer"
+            }
+            & $node $installer
+            if ($LASTEXITCODE -ne 0) {
+                throw "Electron installation failed (exit code $LASTEXITCODE)."
+            }
+            $electron = Join-Path $Directory 'node_modules\electron\dist\electron.exe'
+            if (-not (Test-Path -LiteralPath $electron -PathType Leaf)) {
+                throw "Electron installation did not produce $electron."
+            }
+            $status = 0
+        }
+        elseif ($Action -eq 'package') {
             & (Join-Path $Directory 'node_modules\.bin\electron-builder.cmd') --win nsis --x64 --publish never
         }
         elseif ($Action -eq 'package-dir') {
@@ -143,7 +162,7 @@ try {
         else {
             & $npm @npmArgs
         }
-        if ($Action -ne 's3h-start') { $status = $LASTEXITCODE }
+        if ($Action -ne 's3h-start' -and $Action -ne 'install-electron') { $status = $LASTEXITCODE }
     }
     finally {
         Pop-Location
