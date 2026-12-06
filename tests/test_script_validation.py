@@ -11,6 +11,93 @@ ADDON_DIR = Path(__file__).resolve().parents[1]
 
 
 class ScriptValidationTests(unittest.TestCase):
+    def test_linux_powershell_installation(self):
+        source = (ADDON_DIR / "scripts/install").read_text()
+        function = source.split("install_linux_powershell() {", 1)[1].split("\n}\n", 1)[0]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commands = root / "commands"
+            commands.mkdir()
+            for name in ("mktemp", "rm"):
+                (commands / name).symlink_to(shutil.which(name))
+            mocks = {
+                "apt-cache": '[ "$AVAILABLE" = yes ]',
+                "dpkg-query": '[ "$REGISTERED" = yes ] && printf installed',
+                "curl": 'echo "curl $*" >> "$CALLS"; [ "$FAIL_DOWNLOAD" != yes ]',
+                "sudo": (
+                    'echo "sudo $*" >> "$CALLS"\n'
+                    'if [ "$FAIL_SUDO" = "$1 $2" ]; then exit 1; fi\n'
+                    'if [ "$1 $2" = "apt install" ] && [ "$NO_PWSH" != yes ]; then\n'
+                    '  printf "#!/bin/bash\\nexit 0\\n" > "$MOCK_BIN/pwsh"\n'
+                    '  /bin/chmod +x "$MOCK_BIN/pwsh"\n'
+                    'fi\n'
+                ),
+            }
+            for name, body in mocks.items():
+                command = commands / name
+                command.write_text(f"#!/bin/bash\n{body}\n")
+                command.chmod(0o755)
+            environment = os.environ.copy()
+            environment.update(PATH=str(commands), MOCK_BIN=str(commands), CALLS=str(root / "calls"))
+            script = "install_linux_powershell() {" + function + "\n}\ninstall_linux_powershell ubuntu 26.04"
+
+            def run(**settings):
+                (root / "calls").unlink(missing_ok=True)
+                (commands / "pwsh").unlink(missing_ok=True)
+                return subprocess.run(
+                    ["/bin/bash", "-c", script], env={**environment, **settings},
+                    capture_output=True, text=True,
+                )
+
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = (root / "calls").read_text()
+            self.assertIn("https://packages.microsoft.com/config/ubuntu/26.04/packages-microsoft-prod.deb", calls)
+            self.assertIn("sudo dpkg -i ", calls)
+            self.assertIn("sudo apt update", calls)
+            self.assertIn("sudo apt install -y powershell", calls)
+
+            result = run(AVAILABLE="yes")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / "calls").read_text().splitlines(), ["sudo apt install -y powershell"])
+
+            result = run(REGISTERED="yes")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("already exists but PowerShell is unavailable", result.stderr)
+            self.assertFalse((root / "calls").exists())
+
+            result = run(FAIL_DOWNLOAD="yes")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not download", result.stderr)
+            self.assertNotIn("sudo dpkg", (root / "calls").read_text())
+
+            result = run(FAIL_SUDO="dpkg -i")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Could not register", result.stderr)
+            self.assertNotIn("sudo apt install", (root / "calls").read_text())
+
+            result = run(AVAILABLE="yes", NO_PWSH="yes")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("failed to start after installation", result.stderr)
+
+            (root / "calls").unlink(missing_ok=True)
+            (commands / "pwsh").write_text("#!/bin/bash\nexit 0\n")
+            (commands / "pwsh").chmod(0o755)
+            result = subprocess.run(
+                ["/bin/bash", "-c", script], env=environment,
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((root / "calls").exists())
+
+            (commands / "pwsh").write_text("#!/bin/bash\nexit 1\n")
+            result = subprocess.run(
+                ["/bin/bash", "-c", script], env=environment,
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Existing Linux PowerShell failed to start", result.stderr)
+
     def test_addonman_marks_activation_source(self):
         manager = ADDON_DIR.parent / "scripts/addonman"
         if not manager.is_file():
@@ -694,6 +781,7 @@ class ScriptValidationTests(unittest.TestCase):
             environment = os.environ.copy()
             environment.update(
                 ETROBO_ADDON=str(root),
+                ETROBO_OS="linux",
                 NVM_DIR=str(nvm),
                 PATH=f"{commands}{os.pathsep}{environment['PATH']}",
             )

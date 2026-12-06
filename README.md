@@ -23,7 +23,12 @@ The installer reads
 the Node.js version from `scratch-editor/.nvmrc`, installs and activates it
 with nvm, and installs nvm itself if needed. It uses `sudo apt` to install
 Git, curl, and the build tools required by native npm dependencies
-(`build-essential` and `python3`). For scratch-desktop Windows Electron builds,
+(`build-essential` and `python3`). In WSL it also installs Linux PowerShell
+(`pwsh`) for development regression tests. If the package is unavailable in
+the configured APT sources, it downloads and registers Microsoft's Ubuntu APT
+repository configuration before installing it. This changes system-wide APT
+sources and can affect which Microsoft .NET packages APT selects.
+For scratch-desktop Windows Electron builds,
 the installer enables the i386 architecture and installs `wine64`, `wine32:i386`,
 `mono-devel`, and `libnss3`. The Wine runtimes are needed to run Windows
 installer tooling during cross-builds. In WSL, it also installs nvm-windows

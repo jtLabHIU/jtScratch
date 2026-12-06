@@ -129,6 +129,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - ビルドに必要な基本パッケージは、エージェントが必要に応じて判断します。
 - Windows Electronビルドに必要なパッケージも、エージェントが必要に応じて判断します。
 - WSLでは、Linux側のnvm/Node.js環境を準備し、そのインストール完了後、Windows側でのデバッグに必要なNode.js環境を別途用意したPowerShellスクリプトで準備します。Node.jsのバージョン管理にはnvmを使用します。
+- WSLでは回帰テスト用のLinux PowerShell (`pwsh`) がない場合にAPTで準備します。パッケージが利用できなければMicrosoft公式のUbuntu向けAPTリポジトリ設定を登録します。既存のMicrosoft設定があるのに取得できない場合は上書きせずエラーにします。
 - WindowsではWindows側のNode.jsを準備した後、各リポジトリの依存関係をWindows npmでインストールします。ネイティブパッケージのキャッシュ競合を防ぐため、`--foreground-scripts` でライフサイクルスクリプトを直列実行します。`.bin` に `.cmd` がない場合はLinux向け依存関係の可能性があるため、削除せずエラーにします。この判定では混在を完全には検出できません。
 - s3hのWindows npmインストール後にElectron実行ファイルがない場合は、Windows Node.jsでElectronのインストーラーを実行し、実行ファイルの生成を確認します。ダウンロードが必要になる場合があります。
 - `--no-clone` の場合も、システムパッケージやnvmなど、リポジトリがなくても準備できる環境はインストールします。既存リポジトリの依存関係も必要に応じて準備します。

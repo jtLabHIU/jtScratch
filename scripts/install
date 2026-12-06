@@ -100,6 +100,73 @@ if [ "$?" != "0" ]; then
     exit 1
 fi
 
+# Prepare PowerShell Core for the WSL development regression tests.
+install_linux_powershell() {
+    local os_id="$1"
+    local os_version="$2"
+    local repository_package
+    local repository_status
+
+    if command -v pwsh >/dev/null 2>&1; then
+        if ! pwsh -NoLogo -NoProfile -NonInteractive -Command 'exit 0'; then
+            echo "Error: Existing Linux PowerShell failed to start. Repair it before retrying." >&2
+            return 1
+        fi
+        echo "Using existing Linux PowerShell: $(command -v pwsh)"
+        return 0
+    fi
+
+    if ! apt-cache show powershell >/dev/null 2>&1; then
+        if [ "$os_id" != "ubuntu" ] || [[ ! "$os_version" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "Error: No PowerShell APT package is available for this distribution. Configure a supported Microsoft package repository and retry." >&2
+            return 1
+        fi
+        repository_status="$(dpkg-query -W -f='${db:Status-Status}' packages-microsoft-prod 2>/dev/null)"
+        if [ -n "$repository_status" ] && [ "$repository_status" != "not-installed" ]; then
+            echo "Error: Microsoft package configuration already exists but PowerShell is unavailable. Check the existing APT sources and retry." >&2
+            return 1
+        fi
+        repository_package="$(mktemp --suffix=.deb)"
+        if [ "$?" != "0" ]; then
+            echo "Error: Could not create a temporary Microsoft repository package." >&2
+            return 1
+        fi
+        echo "Downloading and registering the Microsoft APT repository for Ubuntu $os_version (network and administrator access required) ..."
+        if ! curl -fsSL "https://packages.microsoft.com/config/ubuntu/$os_version/packages-microsoft-prod.deb" -o "$repository_package"; then
+            rm -f -- "$repository_package"
+            echo "Error: Could not download the Microsoft APT repository configuration for Ubuntu $os_version." >&2
+            return 1
+        fi
+        if ! sudo dpkg -i "$repository_package"; then
+            rm -f -- "$repository_package"
+            echo "Error: Could not register the Microsoft APT repository." >&2
+            return 1
+        fi
+        rm -f -- "$repository_package"
+        if ! sudo apt update; then
+            echo "Error: Could not update APT after registering the Microsoft repository." >&2
+            return 1
+        fi
+    fi
+
+    echo "Installing Linux PowerShell for development tests (network and administrator access required) ..."
+    if ! sudo apt install -y powershell; then
+        echo "Error: Could not install Linux PowerShell. Check the configured APT repositories and retry." >&2
+        return 1
+    fi
+    if ! command -v pwsh >/dev/null 2>&1 || ! pwsh -NoLogo -NoProfile -NonInteractive -Command 'exit 0'; then
+        echo "Error: Linux PowerShell is unavailable or failed to start after installation." >&2
+        return 1
+    fi
+}
+
+if [ "$ETROBO_OS" == "win" ]; then
+    if ! ( . /etc/os-release && install_linux_powershell "$ID" "$VERSION_ID" ); then
+        echo "Error: Could not prepare Linux PowerShell for development tests." >&2
+        exit 1
+    fi
+fi
+
 # install nvm if it is not already available
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 if [ -s "$NVM_DIR/nvm.sh" ]; then

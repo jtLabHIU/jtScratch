@@ -816,6 +816,7 @@ class WindowsCommandsTests(unittest.TestCase):
         (nvm / "nvm.sh").write_text("nvm() { return 0; }\n")
         self.mock("sudo", "exit 0")
         self.mock("dpkg", "echo i386")
+        self.mock("pwsh", "exit 0")
         self.mock("npm", 'echo linux-npm >> "$CALLS"\nexit 1')
         self.mock("powershell.exe", (
             'printf "%s\\n" "$*" >> "$CALLS"\n'
