@@ -136,7 +136,82 @@ BMPの各コード単位のエンコード結果を旧版と比較し、一致�
 
 ### Bluetooth
 
-[startup.js](../repos/s3h/src/startup.js) の標準起動経路ではBluetoothモジュールの読み込みがコメントアウトされている。一方、[jtDevBLE.js](../repos/s3h/src/jtDevice/jtDevBLE.js) と [jtDevMicrobit.js](../repos/s3h/src/jtDevice/jtDevMicrobit.js) には `noble` を使うコードが残っている。削除する前に、micro:bit/Bluetooth機能を引き続き利用するか確認する。
+調査日: 2026年12月6日。s3h `208cca0` とscratch-editor `6b9bbd76b` の
+ソース、および下記の公開資料を調査した。インストール、ドライバー変更、
+Bluetooth通信や実機テストは行っていない。
+
+#### 現状と復旧対象
+
+- [startup.js](../repos/s3h/src/startup.js) は通常 `jtWebSockRepeater` を起動する。
+  mBlock向け分岐の `mblock_mod` は `false` で、BLEのrequireと対象名の宣言も
+  コメントアウトされている。生成処理は残っているが、フラグだけでは有効にならない。
+- [jtDevBLE.js](../repos/s3h/src/jtDevice/jtDevBLE.js) と
+  [jtDevMicrobit.js](../repos/s3h/src/jtDevice/jtDevMicrobit.js) は直接
+  `@abandonware/noble` を読み込むが、パッケージ依存からは除外済み。
+  BLE centralとして広告名による発見、接続、GATTサービス・characteristicの発見、
+  読み書きと通知を使うコードがある。
+- `jtDevBLE` はポート4989のHTTPサーバーを生成し、発見したcharacteristicを
+  [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) に登録する。RESTは
+  `/jtDev/microbit/target` を指定しているが、実装はルート全体を検証せず末尾名で
+  振り分ける。不明な要求に応答しない場合があり、CORSは `*`、listen時の
+  アドレスも指定していない。公開範囲、アクセス制御、エラー応答を見直さずに
+  復旧しない。
+- `jtDevBLE` には警告時に呼び出す `_onWarning` と定義名 `_onWarninge` の不一致が
+  ある。調査時点では `jtDevMicrobit` にも同じ不一致があったが、その後の
+  `f0526a2` では修正されている。`jtDevBLE.close()` は空で、停止時のスキャン・接続・HTTPサーバーの
+  後始末も必要。依存を戻すだけでは復旧完了にならない。
+- scratch-editorの
+  [jtV2micro:bit](../repos/scratch-editor/packages/scratch-vm/src/extensions/scratch3_jtv2microbit/index.js)
+  は名前に反してMesh関連の実装で、s3hの旧BLE/RESTを呼ぶmicro:bit専用拡張ではない。
+  この拡張の維持と、mBlock向けBLE/RESTの復旧は別々に判断する。
+
+#### 候補の比較
+
+| 候補 | 利点 | 制約・未確認事項 |
+|---|---|---|
+| 無効のまま保留 | 現在のインストール・起動に影響を加えない。 | 旧BLE/RESTは利用できない。利用者・対象機器・必要な機能を確認してから復旧要否を決める。 |
+| [`@abandonware/noble` 1.9.2-26](https://registry.npmjs.org/@abandonware%2fnoble/1.9.2-26) | 旧コードと同じAPI系統。MIT。公開版の[Windows binding選択コード](https://unpkg.com/@abandonware/noble@1.9.2-26/lib/resolve-bindings.js)は通常、Windows 10 build 15063以降でWinRTを選ぶ。 | HCIを強制する環境変数や古いWindowsでは別経路になる。以前のnpm失敗はHCI依存のビルドとnoble本体のビルドを含み、実行時にHCIやZadigが必須だったことを意味しない。WinRTでの動作、Node 24・Electron 42と配布物は未検証。 |
+| [`@stoprocent/noble` 2.8.0](https://registry.npmjs.org/@stoprocent%2fnoble/2.8.0) | nobleのfork、MIT。[公開版のREADME](https://unpkg.com/@stoprocent/noble@2.8.0/README.md)はイベント・コールバックとPromise API、Windows bindingの改良を説明する。公開版の[選択コード](https://unpkg.com/@stoprocent/noble@2.8.0/lib/resolve-bindings.js)も通常はWindows 10 build 15063以降でWindows bindingを選ぶ。 | 旧コードとの完全互換は未確認。Windows bindingでもネイティブモジュールが必要。OS・環境変数・bindingの選択によりHCIに切り替わり得る。Node/Electron・実機・配布の検証が必要。 |
+| Electronの[Web Bluetooth](https://www.electronjs.org/docs/latest/tutorial/devices) | Electronに組み込まれた仕組みを利用し、nobleへの直接依存を避けられる。 | renderer、デバイス選択・権限処理とmain側へのIPCが必要。Web Bluetoothの `requestDevice` は[secure contextとユーザー操作](https://developer.chrome.com/docs/capabilities/bluetooth)を要し、名前フィルター時には利用するサービスの指定も必要。非表示ウィンドウ・トレイ主体の現行s3hでの操作設計やElectron 42の動作は未検証。 |
+| Node.js用 [`webbluetooth` 7.1.1](https://registry.npmjs.org/webbluetooth/7.1.1) | [公開資料](https://github.com/thegecko/webbluetooth-rs)ではRustのbtleplugとnapi-rsを使用し、Windows向けネイティブバイナリを別パッケージで提供する。ライブラリー本体はMIT。 | nobleとはAPIが異なり、旧コードの書き換えが必要。対象バージョンの依存物・配布ライセンス、ペアリング、Node/Electronと実機の互換性は未検証。旧 `webbluetooth` のバージョンごとは依存ライブラリーのライセンスが異なるため混同しない。 |
+| Windowsの[WinRT GATT API](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client)を直接利用 | Windows標準スタックを使う方式を自分たちで制御できる。 | ネイティブモジュールまたは別ヘルパーの実装・配布・保守が必要。非パッケージアプリでの権限、ペアリング、配布条件も要検証。ライブラリー利用より工数が大きい。 |
+| nobleのHCI＋対応USBアダプター | 標準スタックとは異なる経路を使う選択肢。 | 対応アダプターやWinUSBなどの準備が必要となり得る。ドライバー変更はWindowsの他のBluetooth機能に影響し得るため、既存アダプターへの自動適用はしない。 |
+
+両noble公開版は `node-gyp-build` を使い、HCI socketをoptional dependencyとして
+指定する。Windows bindingを選んでもnpm導入時にHCI依存の取得・ビルドが試みられる
+可能性があるため、実際に何がインストールされ、何が必要かをログで確認する。
+ビルド済みバイナリが利用できない場合、Windowsでのソースビルドには通常Pythonと
+Visual C++環境が必要で、[node-gypの現行条件](https://github.com/nodejs/node-gyp#on-windows)
+を確認する。READMEに古い `windows-build-tools` の案内があっても、そのまま
+採用しない。Node-APIはABI互換性の助けになるが、ネイティブ依存すべての
+Electron互換性を保証しない。[Electronの説明](https://www.electronjs.org/docs/latest/tutorial/using-native-node-modules)
+も参照し、開発起動とelectron-builderによる配布物の両方を確認する。
+
+#### 提案と検証順序
+
+1. **復旧の要否を先に確認する。** 対象のmicro:bitの版・ファームウェア・利用する
+   GATTサービス、mBlock/旧RESTクライアントの有無、選択・ペアリング方法を決める。
+   [micro:bitのBluetoothサービス](https://makecode.microbit.org/reference/bluetooth)
+   はファームウェア側の設定やペアリングに依存する。現行のMesh拡張があるだけでは
+   BLE復旧の必要性は判断できない。
+2. 旧BLE/RESTの継続が必要なら、**Windows標準スタックを使う
+   `@stoprocent/noble` を第一検証候補**とし、同じ条件で
+   `@abandonware/noble` のWinRT経路も比較する。前者は公開版にWindows bindingの
+   改良と新しいAPIの説明があり、旧nobleのイベントAPIにも近い。ただし互換性や
+   保守性が実証されたわけではなく、結果次第で旧パッケージを採用してもよい。
+   `webbluetooth` とElectron Web BluetoothはAPI・操作設計を変更できる場合の
+   代替とする。いずれも採用は未決定。
+3. ユーザーの確認後、既存環境やリポジトリを変更しない隔離環境で、使用する
+   Windows・Node.js・Electron・アーキテクチャを固定し、依存導入ログと選択された
+   bindingを確認する。Windows標準ドライバーのまま発見・接続・GATTのread/write/
+   notification・ペアリング・切断・再接続を検証する。対象ファームウェアにない
+   機能は区別して記録する。USBドライバーの変更は別途確認する。
+4. 旧クライアントとの互換性を決めたうえで、起動経路、終了処理、RESTの公開範囲と
+   失敗時の応答を設計・テストする。Bluetoothがなくても通常のs3h起動やMesh・Telloに
+   影響しない構成とし、要求失敗を明示する。
+5. 開発起動と配布フォルダーの双方で実機通信、停止・再起動、アダプター無効時と
+   機器不在時の挙動を確認する。Windows標準Bluetoothの他の利用への影響と、
+   他者への再配布時の依存物・ライセンス条件も確認する。Linux対応は後で検討する。
 
 ### WebSocket
 
