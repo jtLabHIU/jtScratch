@@ -624,6 +624,7 @@ class WindowsCommandsTests(unittest.TestCase):
         (repository / "node_modules/electron/dist").mkdir(parents=True)
         (repository / "node_modules/electron/dist/electron.exe").touch()
         (repository / "src").mkdir()
+        (repository / "extensions").mkdir()
         log = self.root / "watch-calls"
         environment = self.environment.copy()
         environment.update(WATCH_DIR=str(repository), WATCH_LOG=str(log),
@@ -655,6 +656,7 @@ class WindowsCommandsTests(unittest.TestCase):
             else:
                 self.fail("s3h watcher did not start")
             (repository / "node_modules/ignored.js").write_text("ignored")
+            (repository / "extensions/ignored.js").write_text("ignored")
             time.sleep(1)
             self.assertEqual(log.read_text().splitlines(), ["start"])
             (repository / "src/change.js").write_text("changed")

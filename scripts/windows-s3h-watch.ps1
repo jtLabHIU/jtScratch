@@ -46,7 +46,7 @@ function Test-SourceEvent($event) {
     }
     foreach ($path in $paths) {
         $relative = $path.Substring($Directory.TrimEnd([char[]]'\/').Length).TrimStart([char[]]'\/')
-        if ($relative -match '^(src|extensions|asset)([\\/]|$)' -or $relative -eq 'package.json') {
+        if ($relative -match '^(src|asset)([\\/]|$)' -or $relative -eq 'package.json') {
             return $true
         }
     }

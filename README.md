@@ -136,9 +136,9 @@ s3h uses the same electron-builder version, outputs an unpacked directory
 without ASAR, and may also rebuild and modify native dependencies.
 
 `start s3h` runs its source directly, without `build s3h`, and restarts it
-when source files change. Exiting s3h normally also stops the watcher and
-returns to the shell. After an abnormal exit, the watcher waits for a source
-change before retrying. Start editor and s3h separately; neither command
+when `src`, `asset`, or `package.json` changes. Exiting s3h normally also
+stops the watcher and returns to the shell. After an abnormal exit, the
+watcher waits for a source change before retrying. Start editor and s3h separately; neither command
 starts or restarts the other. The VM's helper retries its WebSocket connection
 after a disconnect. Requests made while disconnected fail rather than being
 replayed after reconnecting. Mesh hosting or joining is not restored
