@@ -169,7 +169,8 @@ case "$target" in
         fi
         record_start editor || exit 1
         echo "Starting the scratch-editor development server on port $port..."
-        windows_npm "$editor_dir" workspace-start "@scratch/scratch-gui" browser "$port"
+        echo "After compilation, open the editor manually: http://localhost:$port/"
+        windows_npm "$editor_dir" workspace-start "@scratch/scratch-gui" "$port"
         ;;
     desktop)
         if ! "$addon_dir/scripts/build" desktop; then
@@ -178,7 +179,7 @@ case "$target" in
         fi
         record_start editor desktop || exit 1
         echo "Starting scratch-desktop on port $port..."
-        windows_npm "$desktop_dir" start "" "" "$port"
+        windows_npm "$desktop_dir" start "" "$port"
         ;;
     s3h)
         if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/node_modules/electron/dist/electron.exe" ]; then

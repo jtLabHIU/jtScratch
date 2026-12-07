@@ -16,8 +16,7 @@ try {
                 ($process.CommandLine.Contains("--jtScratch-start=$StartToken") -or
                  $process.CommandLine.Contains("--env=jtScratch-start=$StartToken"))) -or
             ($process.Name -eq 'powershell.exe' -and
-                ($process.CommandLine.Contains('windows-npm.ps1') -or
-                 $process.CommandLine.Contains('windows-browser.ps1')) -and
+                $process.CommandLine.Contains('windows-npm.ps1') -and
                 $process.CommandLine.Contains("-StartToken $StartToken")))) {
             $roots.Add($process)
         }

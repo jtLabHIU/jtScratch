@@ -20,7 +20,7 @@
 - `scripts/build-editor.sh` はGUIと指定された関連workspaceをビルドし、必要に応じてDesktopにリンクします。
 - `scripts/start` はeditor、s3h、Desktopを対象に開発用の実行を開始します。
 - `scripts/operation-locks.sh` は対象ごとの同時実行を制限します。
-- Windows側の起動、変更監視、ブラウザ表示、プロセス停止には `scripts/` 内のPowerShellを使用します。
+- Windows側の起動、変更監視、プロセス停止には `scripts/` 内のPowerShellを使用します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
 
@@ -158,7 +158,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 ## ビルド仕様（現行実装）
 
 - `jtScratch build [editor]` はGUIをビルドし、`--rebuild` はVMも、`--refresh` は関連workspaceもビルドします。
-- `jtScratch start [editor]` はwebpackによるGUIのコンパイルを使い、外部ブラウザを開きます。`--rebuild` と `--refresh` は起動前にVMまたは関連workspaceをビルドします。
+- `jtScratch start [editor]` はwebpackによるGUIのコンパイルを使い、ブラウザは自動で開きません。コンパイル後にターミナルへ表示されたURLを手動で開きます。`--rebuild` と `--refresh` は起動前にVMまたは関連workspaceをビルドします。
 - `jtScratch build desktop` はVM・GUIをビルドしてDesktopにリンクし、Desktopをコンパイルします。`--refresh` では関連workspaceもビルドします。`jtScratch start desktop` は毎回 `build desktop` を実行します。
 - `jtScratch build s3h` は既存のDesktop `dist/win-unpacked` とs3hを合わせ、`jtScratch build dist` はDesktopも作り直したうえで配布ディレクトリを生成します。既存の `s3h/jtS3H-win32-x64` は上書きされます。
 - s3hのローカル実行用出力の検証と組み立てはs3h側の `scripts/build.command` に任せ、jtScratchはDesktop成果物のパスと上書き指定を渡します。他者への再配布時には別途ライセンスと対応ソースの条件を確認します。
@@ -244,8 +244,8 @@ git --no-pager diff
   WebSocketは自動で再接続するが、Meshのホスト・参加ブロックは再実行する。
 - `jtScratch start s3h` は `build s3h` を呼び出さず、s3hのソースを直接実行する。
   ソース変更時はs3hを自動で再起動する。
-- editor開発サーバー起動時はブラウザを自動で開く。VS Code内ではなく外部ブラウザを使い、
-  可能であれば別ウィンドウで開く。Chromeでは `--new-window` を利用できる。
+- editor開発サーバー起動時はブラウザを自動で開かず、接続先URLを表示する。
+  コンパイル後に手動で開き、既存のeditorタブがある場合は重複して開かない。
 - `jtScratch build desktop` はVMとGUIを毎回強制ビルドし、GUIをDesktopにリンクして
   Desktopをビルドする。VM・GUI以外の関連workspaceの強制ビルドや配布パッケージの生成は行わない。
   `--refresh` を指定した場合は、editorの `--refresh` と同じ関連workspaceも強制ビルドする。
@@ -331,12 +331,9 @@ git --no-pager diff
 - 【解決済】自動再読み込み時のScratch上の未保存プロジェクトの保持は求めない。
   - 上記のVM変更ではホット更新できずブラウザが再読み込みされ、未保存のプロジェクト名と
     配置したブロックが初期状態に戻った。変更の種類による違いは未検証。
-- 【解決済】editor開発サーバー起動時は外部ブラウザを自動で開く。
-  - Windowsの既定ブラウザがChromeの環境で、PowerShellからChromeに `--new-window` と
-    ローカルのテストページのURLを指定したところ、既存のChromeウィンドウとは別の
-    ウィンドウでページが開くことを確認した。テスト用ウィンドウのみ終了した。
-  - webpack-dev-serverには既定ブラウザを開くオプションがあるが、このオプション経由の
-    別ウィンドウ起動、editor開発サーバーとの連携、Chrome以外のブラウザは未検証。
+- 【方針変更】editor開発サーバー起動時のブラウザ自動表示は行わない。
+  - editorの重複起動による操作ミスを避けるため、接続先URLの表示だけを行う。
+    ブラウザでは手動で開き、既存のeditorタブを再利用する。
 
 #### s3h・Desktop
 - 【解決済】s3hのソース変更時はs3hを自動再起動し、editorには干渉しない。

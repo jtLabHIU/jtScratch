@@ -26,7 +26,7 @@ class WindowsCommandsTests(unittest.TestCase):
         self.scripts.mkdir(parents=True)
         for name in ("build", "build-editor.sh", "start", "operation-locks.sh",
                      "windows-npm.sh", "windows-npm.ps1", "windows-environment.ps1", "windows-stop.ps1",
-                     "windows-port-check.ps1", "windows-browser.ps1", "windows-process-tree.ps1",
+                     "windows-port-check.ps1", "windows-process-tree.ps1",
                      "windows-s3h-watch.ps1", "setup-windows-node.ps1"):
             shutil.copy2(ROOT / "scripts" / name, self.scripts / name)
         (self.scripts / "build-editor.sh").write_text(
@@ -57,7 +57,6 @@ class WindowsCommandsTests(unittest.TestCase):
             'elif [ "$2" = "$SETUP_HELPER" ]; then echo "Z:\\\\addon\\\\setup-windows-node.ps1";\n'
             'elif [ "$2" = "$STOP_HELPER" ]; then echo "Z:\\\\addon\\\\windows-stop.ps1";\n'
             'elif [ "$2" = "$PORT_HELPER" ]; then echo "Z:\\\\addon\\\\windows-port-check.ps1";\n'
-            'elif [ "$2" = "$BROWSER_HELPER" ]; then echo "Z:\\\\addon\\\\windows-browser.ps1";\n'
             'else printf "%s\\n" "$WINDOWS_REPO"; fi'
         ))
         self.mock("powershell.exe", (
@@ -76,7 +75,6 @@ class WindowsCommandsTests(unittest.TestCase):
             HELPER=str(self.scripts / "windows-npm.ps1"),
             STOP_HELPER=str(self.scripts / "windows-stop.ps1"),
             PORT_HELPER=str(self.scripts / "windows-port-check.ps1"),
-            BROWSER_HELPER=str(self.scripts / "windows-browser.ps1"),
             SETUP_HELPER=str(self.scripts / "setup-windows-node.ps1"),
             WINDOWS_REPO=r"C:\repository target\scratch-desktop",
             CALLS=str(self.root / "calls"), PATHS=str(self.root / "paths"),
@@ -184,6 +182,20 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("editor:--rebuild --no-gui", (self.root / "calls").read_text().splitlines())
 
+    def test_start_editor_shows_manual_url_without_launching_browser(self):
+        self.environment["PORT"] = "8765"
+        for args in ((), ("editor",)):
+            with self.subTest(args=args):
+                (self.root / "calls").unlink(missing_ok=True)
+                result = self.run_command("start", *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = (self.root / "calls").read_text().splitlines()
+                starts = [call for call in calls if "-Action workspace-start" in call]
+                self.assertEqual(len(starts), 1)
+                self.assertIn("-Port 8765", starts[0])
+                self.assertFalse(any("windows-browser.ps1" in call for call in calls))
+                self.assertIn("http://localhost:8765/", result.stdout)
+
     def test_start_reports_progress_before_editor_check_finishes(self):
         helper = self.scripts / "build-editor.sh"
         helper.write_text(
@@ -246,7 +258,7 @@ class WindowsCommandsTests(unittest.TestCase):
     def test_ctrl_c_stops_windows_start_and_returns_130(self):
         self.mock("powershell.exe", (
             'if [[ "$*" == *windows-stop.ps1* ]]; then echo stop >> "$CALLS"; exit 0; fi\n'
-            'if [[ "$*" == *windows-port-check.ps1* || "$*" == *windows-browser.ps1* ]]; then exit 0; fi\n'
+            'if [[ "$*" == *windows-port-check.ps1* ]]; then exit 0; fi\n'
             'echo started >> "$CALLS"\n'
             'for ((i = 0; i < 50; i++)); do sleep 0.1; done'
         ))
@@ -302,7 +314,7 @@ class WindowsCommandsTests(unittest.TestCase):
             )
             shell = (
                 'addon_dir="$1"; . "$addon_dir/scripts/windows-npm.sh"; '
-                'windows_npm "$2" workspace-start "@scratch/scratch-gui" "" "$3"'
+                'windows_npm "$2" workspace-start "@scratch/scratch-gui" "$3"'
             )
             pid, master = pty.fork()
             if pid == 0:
@@ -503,7 +515,7 @@ class WindowsCommandsTests(unittest.TestCase):
     def test_running_start_requires_confirmation_before_replacement(self):
         self.mock("powershell.exe", (
             'if [[ "$*" == *windows-stop.ps1* ]]; then echo stop >> "$CALLS"; exit 0; fi\n'
-            'if [[ "$*" == *windows-port-check.ps1* || "$*" == *windows-browser.ps1* ]]; then exit 0; fi\n'
+            'if [[ "$*" == *windows-port-check.ps1* ]]; then exit 0; fi\n'
             'echo started >> "$CALLS"\n'
             'exec sleep 30'
         ))

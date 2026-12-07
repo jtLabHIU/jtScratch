@@ -145,8 +145,10 @@ replayed after reconnecting. Mesh hosting or joining is not restored
 automatically: after a disconnect, run the relevant Mesh block again.
 Previously received Mesh sensor values are cleared.
 
-Editor opens in an external browser; Chrome is opened in a new window when it
-is the Windows default browser. Editor and Desktop use TCP port 8601 by
+`start editor` does not open a browser automatically. After compilation,
+manually open the URL printed in the terminal (normally `http://localhost:8601/`).
+Reuse an existing editor tab rather than opening duplicate sessions.
+Editor and Desktop use TCP port 8601 by
 default; `PORT` can override it. s3h uses port 5963. A port conflict aborts
 startup unless you confirm stopping the displayed listening processes. Starting
 an already-running jtScratch target also asks before stopping and replacing

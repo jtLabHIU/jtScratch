@@ -4,8 +4,7 @@ windows_npm() {
     local repository="$1"
     local action="$2"
     local workspace="$3"
-    local browser="$4"
-    local port="${5:-8601}"
+    local port="${4:-8601}"
     local helper="$addon_dir/scripts/windows-npm.ps1"
     local helper_windows repository_windows repository_real
 
@@ -50,7 +49,7 @@ windows_npm() {
 
     # Keep the Windows launcher running until Ctrl+C can be handled explicitly.
     local stop_helper="$addon_dir/scripts/windows-stop.ps1"
-    local stop_helper_windows token_file token launcher status browser_launcher browser_helper_windows
+    local stop_helper_windows token_file token launcher status
     local interrupted
     unset interrupted
     if [ ! -f "$stop_helper" ]; then
@@ -74,17 +73,6 @@ windows_npm() {
     if [ -n "$workspace" ]; then start_args+=(-Workspace "$workspace"); fi
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" "${start_args[@]}" &
     launcher="$!"
-    if [ -n "$browser" ]; then
-        if [ ! -f "$addon_dir/scripts/windows-browser.ps1" ] ||
-           ! browser_helper_windows="$(wslpath -w "$addon_dir/scripts/windows-browser.ps1")" ||
-           [ -z "$browser_helper_windows" ]; then
-            echo "Error: Could not locate the Windows browser helper; the server will remain running." >&2
-        else
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$browser_helper_windows" \
-                -StartToken "$token" -Port "$port" &
-            browser_launcher="$!"
-        fi
-    fi
     while :; do
         if [ -z "$interrupted" ]; then
             wait "$launcher"
@@ -117,11 +105,6 @@ windows_npm() {
         break
     done
     trap - INT
-    if [ -n "$browser_launcher" ]; then
-        if ! wait "$browser_launcher"; then
-            echo "Warning: The editor browser helper did not complete successfully." >&2
-        fi
-    fi
     if ! rm -- "$token_file"; then
         echo "Error: Could not remove $token_file." >&2
         return 1
