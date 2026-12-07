@@ -1,12 +1,16 @@
 # s3h 依存関係更新の分析
 
-調査日: 2026年12月1日
+初回調査日: 2026年12月1日
+
+最終更新日: 2026年12月7日
 
 ## 概要
 
 s3hの依存関係は古く、すべてを最新版に更新するだけでは動作しない可能性が高い。特にElectron、Bluetooth、WebSocket、Wi-Fi、ビルド手順を併せて見直す必要がある。
 
-調査対象は `repos/s3h` の `dev_3.0` ブランチ、コミット `1607130`。分析は読み取りのみで、s3h本体の変更、実際のインストール、ビルド、実機テストは行っていない。
+初回調査の対象は `repos/s3h` の `dev_3.0` ブランチ、コミット `1607130`。
+初回は読み取りのみで分析し、その後の実装変更、インストール・ビルドと実機検証の結果を
+各節に追記している。日付やコミットを明記した過去の調査記録は、その時点の状態を示す。
 
 ## 旧リリースブランチと現行ブランチの比較
 
@@ -96,11 +100,11 @@ Bluetooth機能を再び利用する場合のビルド・実機検証は保留�
 | [@abandonware/noble](https://registry.npmjs.org/@abandonware%2fnoble/latest) | ^1.9.2-5 | 1.9.2-26 | 保留 | 依存関係から除外しBluetooth機能を無効化済み。利用する場合はWindows側のビルド環境、Electron向けネイティブモジュール、対応アダプターと実機通信を検証する。 |
 | [ws](https://registry.npmjs.org/ws/latest) | ^7.1.2 | 8.23.1 | 対応済み | 8.23.1に更新。テキスト受信と接続中の終了を修正し、Windowsで要求・応答と終了を確認した。 |
 | [uuid](https://registry.npmjs.org/uuid/latest) | ^3.3.3 | 14.0.3 | 対応済み | `crypto.randomUUID()` に置き換え、依存関係から削除。ホストとデバイスの識別を検証した。 |
-| [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | 更新済み・実機未検証 | 2.1.0に更新。日本語Windowsで一覧とMACからIPへの検索を確認した。Tello実機と他OSは未検証。 |
-| [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 更新済み・実機未検証 | 1.0.0に更新。日本語Windowsでループバックと模擬応答を確認した。Tello実機と他OSは未検証。 |
+| [@network-utils/arp-lookup](https://registry.npmjs.org/@network-utils%2farp-lookup/latest) | ^1.0.4 | 2.1.0 | 更新済み・Windows実機確認済み | 2.1.0に更新。日本語Windowsで一覧とMACからIPへの検索、およびTello実機への接続・電源再投入後の再接続を確認した。他OSは未検証。 |
+| [ping](https://registry.npmjs.org/ping/latest) | ^0.2.2 | 1.0.0 | 更新済み・Windows実機確認済み | 1.0.0に更新。日本語Windowsでループバックと模擬応答に加え、Tello実機の接続・電源OFF中の切断判定・再接続を確認した。他OSは未検証。 |
 | [iconv-lite](https://registry.npmjs.org/iconv-lite/latest) | ^0.5.0 | 0.7.3 | 対応済み | 0.7.3に更新。Windows Node.jsとElectronでjtShellの文字コード変換を確認した。 |
 | [node-fetch](https://registry.npmjs.org/node-fetch/latest) | ^2.6.0 | 3.3.2 | 対応済み | テスト用ファイルをNode.js標準 `fetch` に置き換え、直接依存から削除。ローカルHTTP応答を検証した。 |
-| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 置換済み・実機検証一部未完了 | 直接依存から削除し、WindowsではWiFiManagerとnetshに置換。Windows以外のWi-Fi操作は未対応。Tello実機との接続、日本語SSID、接続・切断は未検証。詳細は下記のWi-Fiの項を参照。 |
+| [wifi-control](https://registry.npmjs.org/wifi-control/latest) | ^2.0.1 | 2.0.1 | 置換済み・Windows実機確認済み | 直接依存から削除し、WindowsではWiFiManagerとnetshに置換。Tello実機への接続・電源OFF中の失敗判定・電源再投入後の再接続と、元のAPへの復帰を確認した。日本語SSIDと明示的な切断は未検証。Windows以外のWi-Fi操作は未対応。詳細は下記のWi-Fiの項を参照。 |
 | [minilog](https://registry.npmjs.org/minilog/latest) | ^3.1.0 | 3.1.0 | 対応済み | インストール済みの3.1.0が最新版のため、更新せず維持する。 |
 | [sync-exec](https://registry.npmjs.org/sync-exec/latest) | ^0.6.2 | 0.6.2 | 置換済み・互換性一部未検証 | `jtShell.js` の同期実行を標準 `child_process.spawnSync` に置き換え、直接依存から削除。呼び出し側と模擬テストを更新したが、旧APIとの完全な互換性は未検証。 |
 | [electron-packager](https://registry.npmjs.org/electron-packager/latest) | ^15.1.0 | 17.1.2 | 対応済み | Scratch Desktopと同じelectron-builder 26.18.0に移行。ASARを使用せず従来のフォルダー形式で生成する。 |
@@ -110,7 +114,8 @@ Bluetooth機能を再び利用する場合のビルド・実機検証は保留�
 
 ARP検索では英語とは限らない `type` を使用しない。2.1.0の `toIP` は同じMACに
 複数のIPがある場合に最初の一致を返すため、s3hではARP一覧を一度取得し、従来どおり
-最後の一致を選ぶ。キャッシュにない場合はpingが成功したときだけ既定IPを使う。
+最後の一致を選ぶ。ARPキャッシュに候補がある場合もpingの成功を必要とし、
+キャッシュにない場合はpingが成功したときだけ既定IPを使う。
 ARPコマンドの失敗や不正なMACは接続失敗として通知する。ARPはキャッシュの参照であり、
 機器の検出を保証しない。
 
@@ -124,7 +129,8 @@ ARPコマンドの失敗や不正なMACは接続失敗として通知する。AR
 `ping` はNode.js 22以上を必要とし、OSのpingコマンドを実行する。日本語Windowsの
 ローカルホストへの応答と、模擬した日本語の応答・タイムアウト・到達不能を確認した。
 コマンドの生出力は文字化けする場合があるが、s3hは解析結果の `alive` を使い、
-生出力の日本語を参照しない。出力形式やロケールの違い、Tello実機と他OSは未検証。
+生出力の日本語を参照しない。Tello実機での接続・切断判定・再接続も確認した。
+出力形式やロケールの違い、他OSは未検証。
 
 `iconv-lite` 更新前後で、jtShellのCP932・UTF-8変換、`decodePage` 指定、標準出力と
 標準エラーの変換を模擬テストした。日本語のCP932・UTF-8出力を返すWindows子プロセスでも
@@ -215,7 +221,14 @@ Electron互換性を保証しない。[Electronの説明](https://www.electronjs
 
 ### WebSocket
 
-[jtWebSockRepeater.js](../repos/s3h/src/jtWebSockRepeater.js) は `ws` 8のテキストをUTF-8で文字列に変換する。バイナリはログを出して無視し、サーバー終了時は既存接続も切断する。Windowsの実s3hで要求・応答、バイナリ無視と接続中の終了を確認した。Mesh通知は模擬接続で検証し、ユーザーがjtMeshの動作を確認した。Tello実機は未確認。
+[jtWebSockRepeater.js](../repos/s3h/src/jtWebSockRepeater.js) は `ws` 8のテキストをUTF-8で文字列に変換する。バイナリはログを出して無視し、サーバー終了時は既存接続も切断する。Windowsの実s3hで要求・応答、バイナリ無視と接続中の終了を確認した。Mesh通知は模擬接続で検証し、ユーザーがjtMeshの動作を確認した。Tello実機の接続・コマンド応答・電源再投入後の再接続も確認した。
+
+複数のeditor接続のうち1本が閉じると共有の接続状態が無効になり、
+残る接続からの要求までキューで停止する不具合を修正した。現在は残存するOPEN接続で
+接続状態を判断し、要求の実行・応答は要求元ソケットの状態で判断する。
+切断済みソケットの待機要求はログを出して破棄し、UDP・ffplayの後始末は
+最後のクライアントが切断したときに行う。本番の要求ループを動かす回帰テストで、
+新旧どちらの接続を閉じても残る接続が応答することと、切断済み要求の破棄を確認した。
 
 ### Scratch VMとs3hの通信
 
@@ -225,8 +238,9 @@ helperはscratch-editorの `d903cd9ec` 時点。以下の表は調査当時の�
 現在の実装とは異なる箇所がある。
 
 その後、helperの再接続と要求のタイムアウト処理を実装し、Meshの状態破棄に対応した。
-Windowsでeditorとs3hを接続し、jtMeshのホスト開始・終了を確認した。別端末との
-Mesh通信やTello実機は未検証。タイムアウトや失敗時の挙動には引き続き検証が必要。
+Windowsでeditorとs3hを接続し、jtMeshのホスト開始・終了を確認した。
+2026年12月7日にはTello実機で接続、電源OFF中の失敗判定、電源再投入後の再接続を
+確認した。別端末とのMesh通信や、その他のタイムアウト・失敗条件は引き続き検証が必要。
 
 #### 通信形式と処理
 
@@ -259,7 +273,7 @@ Mesh通信やTello実機は未検証。タイムアウトや失敗時の挙動�
 #### 残る問題と検証
 
 - `request()` は無応答や切断時に待機を終了し `false` を返す。既定の1ms/10秒と拡張側の明示的な `1000ms` が、s3hのキュー待ちやデバイス応答に適切か引き続き確認する。
-- jtMesh・jtV2micro:bitは `false` を失敗応答に変換する。jtTelloの失敗時の扱いは引き続き確認が必要で、`connect()` は最初の要求結果を確認せず次の要求を送る。jtHTTPはhelperの `request()` を呼び出していない。
+- jtMesh・jtV2micro:bitは `false` を失敗応答に変換する。jtTelloもhelperの `false` を明示的な失敗応答に変換し、`addDevice` が失敗した場合は続く `connect` を送らないよう修正した。jtTelloの接続要求の期限は90秒とし、その他の要求の期限は変更していない。jtHTTPはhelperの `request()` を呼び出していない。
 - jtHTTPは `nets` を標準の `fetch` に置き換え、生成時の外部URLへのテスト通信を削除した。VMの組み込み拡張として登録したが、旧版との互換性や実際のHTTP通信は未検証。jtV2micro:bitは旧コードのままVMへ登録したが、カテゴリー名などを除きMesh関連のブロックと処理を持ち、micro:bit固有のBluetooth操作は含まれない。GUIの説明との相違は後日確認する。
 - jtHTTPとjtMeshは同じ画像URLを選択キーに使っていたため、jtMeshの選択時にもjtHTTPが
   選ばれ、読み込みに失敗していた。jtHTTP用の画像を別パスに用意し、見た目は変えずに
@@ -267,7 +281,7 @@ Mesh通信やTello実機は未検証。タイムアウトや失敗時の挙動�
   再ビルドした。ユーザーは配布版でブロックの追加、Host Mesh、Stop Hosting or Leave Mesh、
   IP Addressの動作を確認した。別端末との通信は未検証。jtHTTPの実際の通信は未検証。
 - jtMesh・jtV2micro:bitはVMの組み込み拡張として登録し、模擬応答でコマンドを検証した。テスト時に両拡張の `categoryName` の英語翻訳不足の警告が出たため、実際のGUIでの翻訳表示も確認する。
-- jtTelloをVMの組み込み拡張として登録し、接続・バッテリー取得・状態取得を模擬応答で検証した。実際のjtS3HやTelloとの接続・実機動作は未検証。
+- jtTelloをVMの組み込み拡張として登録し、接続・バッテリー取得・状態取得を模擬応答で検証した。その後、Windowsのeditorとs3hからTello実機への接続、SDKの `command`・バッテリー取得、電源OFF中の失敗判定と電源再投入後の再接続を確認した。飛行操作や、今回の修正を反映した配布物でのTello実機試験は未実施。
 - 旧VMパッチに従い、VMをcentral-dispatchの `vm` サービスへ登録し、`VM_CALL` イベントの受信時にログを出力する処理を移植した。ログは旧パッチの `console.log` ではなく既存の `log.info` を使い、出力形式は異なる。今回の拡張・helper・s3h内には利用箇所が見つからず、追加された本来の目的や外部コードからの利用有無は未確認。登録するとdispatch参加WorkerからVMのメソッドを呼び出せるほか、同じdispatchに複数VMを生成すると最後に登録したVMで上書きされるため、影響範囲の確認が必要。
 - VMパッチの `runtime.js` 部分を参考にhelperを登録した。拡張機能の使用有無にかかわらず、Runtime生成時にjtS3HへのWebSocket接続が試行される。Runtimeの `dispose()` はプロジェクトを初期状態に戻す処理であり、現在はhelperの接続を閉じない。接続開始・終了のタイミングは既存動作との互換性を考慮して検討する。
 - VMパッチの `scratch3_event.js` 部分は、メッセージ送信と送信して待つ処理の先頭でMeshへ通知する。送信して待つ処理は待機中に繰り返し呼ばれるため、パッチをそのまま適用すると同じメッセージが複数回通知され得る。移植時は通知をブロック実行ごとに1回とし、Scratch側に対応するメッセージが見つからない場合もMeshへ通知する旧パッチの動作を維持した。
@@ -276,7 +290,7 @@ Mesh通信やTello実機は未検証。タイムアウトや失敗時の挙動�
 - s3hのMesh受信はTCP受信データをそのまま1フレームとして解析し、空白区切りで値を分割する。分割・連結受信や空白を含む値を検証する。
 - helperの不正JSON処理、複数要求・順不同応答、遅延応答、切断・再接続、複数VMの独立性を確認する。
 - 既存helperにはlintエラーが残る。段階的に修正し、APIや通信の変更と書式変更を区別する。
-- 単体テストでは模擬WebSocketを使用する。Windowsでeditorとs3hのMeshホスト開始・終了を確認したが、別端末との通信やTello実機は未検証。
+- 単体テストでは模擬WebSocketを使用する。Windowsでeditorとs3hのMeshホスト開始・終了とTello実機の接続・再接続を確認した。別端末とのMesh通信は未検証。
 
 #### 変数通知の移植に向けた調査
 
@@ -316,10 +330,61 @@ Zadigはlibwdiの最新GitHub releaseを取得しWindows署名とライセンス
 各パッケージは再利用し、実行ファイルをassetへコピーする。Windows以外では取得しない。
 出力はローカル実行用であり、他者への再配布時は各ライセンスと対応ソースの条件を別途確認する。
 
+2026年12月7日に未使用の `asset/WlanScan.exe` を削除してGitの追跡対象から外し、
+`.gitignore` に再追加防止ルールを加えた。READMEの旧説明もWiFiManagerの説明に更新した
+（s3h `97679d5`）。この時点のs3hにはGit追跡中の実行ファイル・ネイティブバイナリはない。
+従来必要だった依存パッケージの手修正と実行ファイルのGit同梱は不要な構成としたが、
+配布物には自動取得した実行ファイルとライセンスを引き続き含める。
+新規クローンから手修正なしでインストール・ビルドを再現する最終確認は未実施。
+
+##### Tello実機による追加検証（2026-12-07）
+
+対象の修正はs3h `92b2dac` とscratch-editor `8083f4127`。
+日本語Windows環境で、ユーザーが以下の4項目をすべて通過したと報告した。
+接続時間についても実用的な範囲であることを確認した。
+
+1. 接続ブロックを1回実行し、SDKの `command` とバッテリー取得が成功する。
+2. Telloの電源をOFFにすると、`isAlive` が `false` になる。
+3. 電源OFF中の接続要求は成功扱いにならず、失敗する。
+4. Telloの電源を再投入し、editorとs3hを再起動せずに再接続できる。
+
+接続前と待機中にSSIDを更新し、古いIP・ホスト情報を破棄するよう修正した。
+ホスト確認は最大45秒まで再試行し、ARPキャッシュがあってもping成功を必要とする。
+Telloとの切断時はUDPソケット・受信状態・ffplayを破棄し、UDP bindの失敗を成功扱いしない。
+上記のWebSocket複数クライアント切断の修正後に、4項目の実機再試験が成功した。
+editorの重複接続を避けるため、`jtScratch start editor` のブラウザ自動起動も撤去した
+（jtScratch `eb7cb99`）。コンパイル後に表示URLを手動で開き、既存タブを再利用する。
+
+映像については、ffplayの長時間実行を `exec()` から出力を逐次処理する `spawn()` に
+変更し、出力上限による停止を防いだ。重複起動防止と所有プロセスの終了処理も修正し、
+ユーザーがファイアウォールの通信許可後に実映像を確認した。
+元のAPへの復帰もユーザーが実機で確認した。
+飛行操作、日本語SSID、明示的なWi-Fi切断、今回の修正後の配布物での
+Tello実機試験は未実施であり、上記の接続試験の成功とは区別する。
+
+##### 接続遅延とDNS登録の比較試験（2026-12-07）
+
+WiFiManager・WlanScanとnetsh・wifi-controlの4構成を比較したところ、
+SSIDへの接続よりも、その後のIPv4適用・UDP応答までの待ちが支配的だった。
+wifi-controlへ戻すことで改善する証拠は得られなかった。
+
+DHCPログを取得した追加5回では、旧IPアドレスの削除後に約35.7〜36.3秒待ち、
+DNS登録解除がWindowsエラー1460でタイムアウトしていた。
+その後のDHCP REQUESTからACKまでは約7〜14msであり、接続要求からUDP応答までは
+約38.6〜39.8秒だった。主な遅延箇所はTelloのDHCP応答ではなく、
+Windows側の旧接続のDNS登録解除経路にあると判断した。
+
+DNS登録を一時的に無効化した比較3回では、UDP応答までが約17.22秒、4.29秒、4.17秒に
+短縮し、DNS登録解除も正常終了した。初回だけ待ちが残った理由や、タイムアウトの
+さらに内部の原因は未特定。一時設定の復元直後と後続確認で設定値が一致しない事象も
+あり、その理由は未解明。以後のDNS登録設定はユーザーが手動で管理し、
+本番コードでは自動でオン・オフしない。DNS登録の対策と、古い接続情報による
+成功誤判定・接続待ち・WebSocket切断処理の修正は別の課題として扱う。
+
 ##### 実装と検証の記録（2026-12-06）
 
 WiFiアダプタ搭載のWindows実機（日本語環境、ACP=932）で検証した。
-Tello実機との接続、日本語SSID、`connect`・`disconnect` の実行は未検証。
+当日時点ではTello実機との接続、日本語SSID、`connect`・`disconnect` の実行は未検証だった。
 
 - WiFiManager v1.0.4（win-x64）の `show interface`・`scan`・`scan -m bssid` の動作、
   終了コード（成功0・失敗1）、スキャン完了待機（約2.4〜3.9秒）を確認した。
@@ -375,12 +440,13 @@ LinuxでNetworkManagerのネットワーク全体の無効化・有効化、macO
 | 切断 | `netsh wlan disconnect interface=<インターフェース>`。接続・切断要求後も、対象の状態を再取得して成否を確認する。 |
 | 復帰 | 初期状態のインターフェースとプロファイルを特定し、保存済みプロファイルを指定して再接続する方法を検討する。パスワードの読み出しが不要かも確認する。 |
 
-現行の [s3h README](../repos/s3h/README.md) にも `WlanScan.exe` はWindowsのAP一覧の
+調査当時の [s3h README](../repos/s3h/README.md) にも `WlanScan.exe` はWindowsのAP一覧の
 自動更新用と記載されている。Microsoftの資料によると、Windowsの自動スキャンは通常60秒ごとで、
 接続中などは行われない場合もあるため、一覧の参照だけでは直前に起動したAPを発見できるとは限らない。
 同資料ではスキャン中に通信の遅延が増える可能性も記載されている。
-現行の `WlanScan.exe` に `WlanScan` と通知登録の参照はあるが、完了を待つ実装かどうか、
-また現行環境で正常終了するかは未検証。s3h READMEには正常終了しないという旧記録がある。
+当時の `WlanScan.exe` に `WlanScan` と通知登録の参照はあるが、完了を待つ実装かどうか、
+当時の環境で正常終了するかは未検証だった。READMEには正常終了しないという旧記録も
+あったが、現在は実行ファイルとその説明を撤去済み。
 
 WiFiManagerはMITライセンスでソースが公開されている。スキャンにはNative Wi-Fi APIの
 [`WlanScan`](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanscan)
@@ -614,16 +680,24 @@ production設定のWindows向けビルドは成功し、パッケージ内のmai
 ### テスト
 
 [package.json](../repos/s3h/package.json) の `npm test` は未実装だが、個別の模擬テストと
-Windowsでの起動・WebSocket・一部のWi-Fi操作を検証した。Wi-Fiの接続・切断やTello実機、
-別端末とのMesh通信は未検証。Bluetoothを利用する場合は依存関係と実機テストも必要。
+Windowsでの起動・WebSocket・Wi-Fi操作を検証した。2026年12月7日の修正後は、
+s3hのWebSocket・Wi-Fi・ping・jtShell関連50テストと、Scratch VMのhelper・Tello関連
+68 assertionsが成功した。ブラウザ自動起動の撤去ではjtScratchの回帰テスト48件と
+Bash・PowerShellの構文検証も成功した。
+
+ユーザーによるTello実機試験では、接続・コマンド応答・バッテリー取得、
+電源OFF中の失敗判定、電源再投入後の再接続と元のAPへの復帰が成功し、実映像も確認できた。
+これらは既存環境での確認であり、新規クローンからのインストール・ビルドの再現性、
+今回の修正後の配布物でのTello実機動作、別端末とのMesh通信は未検証。
+Bluetoothを利用する場合は依存関係と実機テストも必要。
 
 ## 推奨する進め方
 
 1. 維持する機能を確定する。特にmicro:bit/Bluetoothを引き続き利用するか確認する。
 2. Windowsでの起動とWebSocket通信の回帰テストを整備する。
 3. Electron、`ws`、`uuid`を見直し、既存の通信と起動を確認する。Electronと`ws`は更新済みで、`uuid`は標準機能に置換済み。
-4. Wi-Fi・ネットワーク処理を更新し、日本語Windowsで確認する。
+4. Wi-Fi・ネットワーク処理を更新し、日本語Windowsで確認する。Tello実機の接続・電源OFF中の失敗判定・電源再投入後の再接続は確認済み。日本語SSIDなどの未検証項目は残る。
 5. Bluetoothを維持する場合は依存関係を更新し、Electron向けのビルドと実機通信を検証する。
-6. パッケージング、ドキュメント、lockfileを更新する。electron-builderへの移行は対応済み。
+6. パッケージング、ドキュメント、lockfileを更新する。electron-builderへの移行と実行ファイルのGit同梱撤去は対応済み。次は別のクローン先で手修正なしのインストール・ビルドを確認し、今回の修正後の配布物でもTello実機試験を行う。
 
 依存関係の脆弱性は別途内容を調査する。破壊的な変更を伴う可能性があるため、内容を確認せず `npm audit fix --force` を実行しない。
