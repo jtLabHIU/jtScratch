@@ -158,7 +158,9 @@ try {
             & (Join-Path $Directory 'node_modules\.bin\electron-builder.cmd') --win --dir --x64 --publish never
         }
         elseif ($Action -eq 's3h-start') {
-            & (Join-Path $PSScriptRoot 'windows-s3h-watch.ps1') -Directory $Directory
+            $watchArgs = @{ Directory = $Directory }
+            if ($StartToken) { $watchArgs.StartToken = $StartToken }
+            & (Join-Path $PSScriptRoot 'windows-s3h-watch.ps1') @watchArgs
             $status = 0
         }
         else {

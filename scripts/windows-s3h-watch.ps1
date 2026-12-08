@@ -1,5 +1,10 @@
 # Run s3h directly and restart only its process tree when source files change.
-param([Parameter(Mandatory = $true)][string]$Directory)
+param(
+    [Parameter(Mandatory = $true)][string]$Directory,
+    # Marks Electron so that windows-stop.ps1 can find it even after this watcher has exited.
+    [ValidatePattern('^jtScratch-start-[a-zA-Z0-9]+$')]
+    [string]$StartToken
+)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-process-tree.ps1')
 $electron = Join-Path $Directory 'node_modules\electron\dist\electron.exe'
@@ -16,7 +21,9 @@ $process = $null
 $root = $null
 
 function Start-S3H {
-    $script:process = Start-Process -FilePath $electron -ArgumentList '.' -WorkingDirectory $Directory `
+    $arguments = @('.')
+    if ($StartToken) { $arguments += "--jtScratch-start=$StartToken" }
+    $script:process = Start-Process -FilePath $electron -ArgumentList $arguments -WorkingDirectory $Directory `
         -NoNewWindow -PassThru
     $null = $script:process.Handle
     $script:root = Get-CimInstance Win32_Process -Filter "ProcessId = $($script:process.Id)"

@@ -650,9 +650,10 @@ class WindowsCommandsTests(unittest.TestCase):
             "function Start-Process { param($FilePath, $ArgumentList, $WorkingDirectory, "
             "[switch]$NoNewWindow, [switch]$PassThru) "
             "Add-Content -LiteralPath $env:WATCH_LOG -Value 'start'; "
+            "Add-Content -LiteralPath \"$env:WATCH_LOG-args\" -Value ($ArgumentList -join ' '); "
             "$p = [pscustomobject]@{Id=123; HasExited=$false}; "
             "$p | Add-Member -MemberType ScriptMethod -Name Refresh -Value {}; return $p }; "
-            "& $env:WATCH_SCRIPT -Directory $env:WATCH_DIR"
+            "& $env:WATCH_SCRIPT -Directory $env:WATCH_DIR -StartToken jtScratch-start-watch1"
         )
         process = subprocess.Popen(
             ["pwsh", "-NoProfile", "-Command", command], env=environment,
@@ -680,6 +681,9 @@ class WindowsCommandsTests(unittest.TestCase):
                 time.sleep(0.05)
             else:
                 self.fail(f"s3h did not restart: {log.read_text()}")
+            # Each launch is marked so that windows-stop.ps1 can find Electron by itself.
+            self.assertEqual(Path(f"{log}-args").read_text().splitlines(),
+                             [". --jtScratch-start=jtScratch-start-watch1"] * 2)
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -1106,7 +1110,13 @@ class WindowsCommandsTests(unittest.TestCase):
             "[pscustomobject]@{ProcessId=105; ParentProcessId=1; Name='node.exe'; "
             "CommandLine=\"npm start --jtScratch-start=$token\"; CreationDate=$date},"
             "[pscustomobject]@{ProcessId=107; ParentProcessId=999; Name='node.exe'; "
-            "CommandLine=\"webpack serve --env=jtScratch-start=$token\"; CreationDate=$date}); "
+            "CommandLine=\"webpack serve --env=jtScratch-start=$token\"; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=108; ParentProcessId=998; Name='electron.exe'; "
+            "CommandLine=\"electron.exe . --jtScratch-start=$token\"; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=109; ParentProcessId=108; Name='electron.exe'; "
+            "CommandLine='electron.exe --type=renderer'; CreationDate=$date},"
+            "[pscustomobject]@{ProcessId=110; ParentProcessId=1; Name='electron.exe'; "
+            "CommandLine='electron.exe . --jtScratch-start=jtScratch-start-other'; CreationDate=$date}); "
             "$global:JTS_STOPPED = [System.Collections.Generic.List[int]]::new(); "
             "function Get-CimInstance { param($ClassName, $Filter); "
             "if ($Filter) { $id = [int]($Filter -replace 'ProcessId = ', ''); "
@@ -1115,7 +1125,7 @@ class WindowsCommandsTests(unittest.TestCase):
             "function kill { [CmdletBinding()] param([int]$Id); $global:JTS_STOPPED.Add($Id) }; "
             "& $env:JTS_TEST_STOP -StartToken $token; "
             "$actual = ($global:JTS_STOPPED | Sort-Object) -join ','; "
-            "if ($actual -ne '100,101,102,103,105,107') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
+            "if ($actual -ne '100,101,102,103,105,107,108,109') { Write-Error \"Unexpected stopped processes: $actual\"; exit 1 }"
         )
         result = subprocess.run(
             ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],

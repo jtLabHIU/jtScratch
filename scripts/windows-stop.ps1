@@ -15,6 +15,9 @@ try {
             (($process.Name -eq 'node.exe' -or $process.Name -eq 'cmd.exe') -and
                 ($process.CommandLine.Contains("--jtScratch-start=$StartToken") -or
                  $process.CommandLine.Contains("--env=jtScratch-start=$StartToken"))) -or
+            # s3h Electron carries the token because Ctrl+C can end its watcher first.
+            ($process.Name -eq 'electron.exe' -and
+                $process.CommandLine.Contains("--jtScratch-start=$StartToken")) -or
             ($process.Name -eq 'powershell.exe' -and
                 $process.CommandLine.Contains('windows-npm.ps1') -and
                 $process.CommandLine.Contains("-StartToken $StartToken")))) {
