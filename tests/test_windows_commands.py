@@ -854,7 +854,8 @@ class WindowsCommandsTests(unittest.TestCase):
         calls = (self.root / "calls").read_text().splitlines()
         self.assertEqual(len(calls), 6)
         self.assertIn("setup-windows-node.ps1", calls[0])
-        self.assertTrue(all(line.endswith("-Action install") for line in calls[1:4]))
+        self.assertTrue(all(line.endswith("-Action install") for line in calls[1:3]))
+        self.assertTrue(calls[3].endswith("-Action install-without-optional"))
         self.assertTrue(calls[4].endswith("-Action install-electron"))
         self.assertTrue(electron.is_file())
         self.assertIn(str(self.desktop.parent / "s3h"), (self.root / "paths").read_text().splitlines())
@@ -979,6 +980,7 @@ class WindowsCommandsTests(unittest.TestCase):
                 ("start", "start", "development"),
                 ("compile", "run compile", "production"),
                 ("install", "install --foreground-scripts", None),
+                ("install-without-optional", "install --foreground-scripts --omit=optional", None),
                 ("clean", "run clean", None),
             ):
                 with self.subTest(action=action):

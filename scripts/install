@@ -349,9 +349,13 @@ install_repository() {
         return
     fi
 
-    # install npm dependencies
+    # install npm dependencies; s3h omits optional ones so that noble's HCI binding is never installed
     echo "Installing npm dependencies for $name ..." | tee -a "$log_file"
-    bash -c 'cd "$1" && npm install' jtScratch-install "$repo_dir" 2>&1 | tee -a "$log_file"
+    if [ "$name" == "s3h" ]; then
+        bash -c 'cd "$1" && npm install --omit=optional' jtScratch-install "$repo_dir" 2>&1 | tee -a "$log_file"
+    else
+        bash -c 'cd "$1" && npm install' jtScratch-install "$repo_dir" 2>&1 | tee -a "$log_file"
+    fi
     if [ "$?" != "0" ]; then
         echo "Error: Could not install $name dependencies. See $log_file" >&2
         exit 1
@@ -439,7 +443,12 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
             echo "Error: Could not write install log: $log_file" >&2
             exit 1
         fi
-        windows_npm "$repo_dir" install 2>&1 | tee -a "$log_file"
+        # s3h omits optional dependencies so that noble's HCI binding is never installed.
+        install_action="install"
+        if [ "$name" == "s3h" ]; then
+            install_action="install-without-optional"
+        fi
+        windows_npm "$repo_dir" "$install_action" 2>&1 | tee -a "$log_file"
         if [ "$?" != "0" ]; then
             echo "Error: Could not install Windows dependencies for $name. See $log_file" >&2
             exit 1

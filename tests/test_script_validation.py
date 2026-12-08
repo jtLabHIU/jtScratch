@@ -255,7 +255,8 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((addon / "repos").resolve(), target)
             self.assertEqual(calls.read_text().count("npm install"), before_npm + 3)
-            self.assertIn(f"npm install in {target / 's3h'}", calls.read_text())
+            self.assertIn(f"npm install --omit=optional in {target / 's3h'}", calls.read_text())
+            self.assertIn(f"npm install in {target / 'scratch-editor'}", calls.read_text())
             self.assertNotIn("external apps", calls.read_text())
             environment["FAIL_S3H"] = "yes"
             result = subprocess.run(

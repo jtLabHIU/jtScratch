@@ -3,7 +3,7 @@ param (
     [Parameter(Mandatory = $true)]
     [string]$Directory,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('install', 'install-electron', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
+    [ValidateSet('install', 'install-without-optional', 'install-electron', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
         'start', 'workspace-start', 's3h-start', 'workspace-build', 'gui-clean', 'gui-dist',
         'gui-register', 'gui-link', 'build-info')]
     [string]$Action,
@@ -80,6 +80,8 @@ try {
     # Serialize lifecycle scripts so concurrent native packages do not race on prebuild caches.
     $npmArgs = @(switch ($Action) {
         'install' { @('install', '--foreground-scripts') }
+        # s3h never uses noble's optional HCI binding; npm can only omit all optional dependencies.
+        'install-without-optional' { @('install', '--foreground-scripts', '--omit=optional') }
         'rebuild-dependencies' { @('rebuild', '--foreground-scripts') }
         'clean' { @('run', 'clean') }
         'fetch' { @('run', 'fetch') }
