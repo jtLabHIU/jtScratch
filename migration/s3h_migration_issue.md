@@ -351,19 +351,70 @@ nobleには手を加えず、nobleが異常終了してもs3h本体が終了し�
   配布版の `jtS3H.exe` でも、ASARなしの構成でBLEホストが起動し、V2とのスキャン・接続・
   read・write・切断が成功した。
 - 接続時に購読する `magnetometerData`・`magnetometerBearing` は通知の頻度が高く、
-  接続中はBLEホストからメインプロセスへメッセージが流れ続ける。Scratch拡張の実装時に、
-  購読対象の絞り込みや通知の間引きを検討する。
+  接続中はBLEホストからメインプロセスへメッセージが流れ続ける。Scratch拡張の実装後も
+  購読対象の絞り込みや通知の間引きは行っておらず、引き続き検討課題とする。
 - [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) は使われなくなったが、
-  jtDeviceの構想が未実装のため変更していない。V1、Electronでの磁力計、Scratch側の拡張は未検証・未実装。
+  jtDeviceの構想が未実装のため変更していない。
+
+#### Scratch拡張jtV2micro:bitの実装（2026-12-08〜09）
+
+scratch-editorの
+[jtV2micro:bit](../repos/scratch-editor/packages/scratch-vm/src/extensions/scratch3_jtv2microbit/index.js)
+にあったMesh関連のブロックを、s3hの `microbit` ターゲットを使うmicro:bitのブロックに置き換えた。
+s3hは16進文字列を中継し、拡張が値を解釈する暫定の分担に従う。ブロックの表示文はjtTelloと同様に
+日本語で直接記述した。
+
+- 第1段階のブロックは、接続（micro:bitに表示される5文字の名前、例 `pogot` を指定し、
+  `BBC micro:bit [pogot]` に補完する。接続待ちは60秒）、切断、接続状態、ボタンのハットと
+  真偽値（A・B・どれか）、文字表示（`ledText`、印字可能なASCIIで20バイトまで）、
+  LEDマトリクス表示と消去（`ledMatrixState`）、方角、方位磁針の校正、最後の返答とした。
+- 接続後に `modelNumberString` を読み、V1・V2を判別する。s3hは通知をScratchへ送らないため、
+  拡張は接続中にボタンの最新通知を100msごと、接続状態を1秒ごとに問い合わせる。
+  s3h側で切断された場合と、helperのWebSocketが再接続された場合は、micro:bitの状態を破棄する。
+- 方角の値ブロックは、ステージのモニターに表示すると毎フレーム評価される。応答待ちの要求を共有し、
+  取得した値を100ms再利用して、s3hへの問い合わせを毎秒10回程度に抑えた。
+  校正前の方角は、V1では空の値、V2では0が返るため、空の値のときだけ校正を促す。
+- 校正はV2だけBluetoothで行う。s3hに追加した `forget <characteristic>` で前回の通知を消してから
+  `magnetometerCalibration` に1を書き込み、完了（2）または失敗（3）の通知を最大180秒待つ。
+  V1は書き込みでハングするため送信せず、本体で校正するよう案内する。
+- MakeCodeのプログラムで必要なBluetoothサービスを開始していない場合は、s3hの
+  `Characteristic not ready` を日本語の案内に置き換えて返答に表示する。
+- ボタンのハットブロックは、既定の条件監視型（`isEdgeActivated`）では、置いただけで
+  VMが毎フレーム条件を確認するスレッドを起動するため、緑の旗が実行中を示し続けた。
+  組み込みの「[タイマー] > 10 のとき」も同じ動作である。ボタンの操作はキー操作と同等のため、
+  `isEdgeActivated: false` のイベント型とし、ポーリングで「離れている→押された」の変化を
+  検出したときに `runtime.startHats` で該当ボタンと「どれか」のハットを起動する。
+  起動するハットをメニューの値で絞り込むため、ハットのメニューは値ブロックを受け付けない。
+  ハットのクリックでもスクリプトを実行できる。ボタンの状態は100msごとに読むため、
+  それより短い押下は取りこぼす場合がある。
+- s3hは、拡張が繰り返し送る `notified`・`status` と成功した `read` の要求をログに出さないようにした。
+  失敗したmicro:bitの命令は従来どおりログに出る。
+- 統合テストのjtTelloの期待値が、接続タイムアウトを90秒に延ばした変更（`8083f4127`）に
+  追従していなかったため修正した。VMの統合テストは起動中の実際のs3h（ポート5963）に
+  接続すると終了せずタイムアウトするため、s3hを停止した状態で実行する。
+- 実機のV2で、`jtScratch start editor`（ブラウザ）と `jtScratch start s3h` を使い、
+  接続とV2の判別、ボタン、文字・LED表示、方角とモニターでの追従、校正、ログが流れないこと、
+  イベント型のハット（置いただけで緑の旗が反応しない、押下ごとに1回起動、B・どれか、クリック実行）
+  を確認した。
+- 確認中に、`jtScratch start s3h` をCtrl+Cで止めてもs3hがタスクトレイに残る問題が見つかった。
+  Ctrl+Cで監視用のPowerShellが先に終了すると、停止処理は起動ごとのトークンを持つプロセスを
+  見つけられず、Ctrl+Cを受け取らないElectronが残っていた。Electronの起動引数にもトークンを付け、
+  [windows-stop.ps1](../scripts/windows-stop.ps1) がトークン付きのElectronも停止するよう修正し、
+  実環境でCtrl+C後にs3hのプロセスが残らないことを確認した。
+- テストは、VMのjtV2micro:bitのユニットテスト（模擬helper）と統合テスト、
+  s3hのJavaScriptテスト103件、jtScratchの回帰テスト48件が成功した。
+- 未検証の項目は、V1での拡張の動作、配布版（`jtScratch build dist`）での拡張の動作、
+  Scratch Desktop上での動作である。加速度、温度、端子などのブロックは第2段階で追加する。
 
 #### 現状と残る課題
 
 - [startup.js](../repos/s3h/src/startup.js) は `jtWebSockRepeater` と、BLEホストの監視役を生成する。
   mBlock向け分岐の `mblock_mod` は `false` のままで、旧BLE/RESTは復旧していない。
-- scratch-editorの
-  [jtV2micro:bit](../repos/scratch-editor/packages/scratch-vm/src/extensions/scratch3_jtv2microbit/index.js)
-  は名前に反してMesh関連の実装で、micro:bit固有のBluetooth操作を含まない。
-  今後、s3hの `microbit` ターゲットを使うブロックをこの拡張に追加する。
+- jtV2micro:bitの第1段階のブロックはV2の実機で確認した。V1・配布版・Desktopでの確認と、
+  第2段階のブロックの追加が残る。値の解釈は暫定的にScratch側で行っており、
+  readme_jtDevice.mdの構想に沿ってs3h側へ移すかは今後検討する。
+- s3hは通知をScratchへ送らず、拡張がポーリングしている。通知の送信（push）を実装すれば、
+  ボタンの取りこぼしと問い合わせの量を減らせる。
 
 #### 候補の比較
 
@@ -885,6 +936,10 @@ Bash・PowerShellの構文検証も成功した。
 これらは既存環境での確認であり、新規クローンからのインストール・ビルドの再現性、
 今回の修正後の配布物でのTello実機動作、別端末とのMesh通信は未検証。
 Bluetoothを利用する場合は依存関係と実機テストも必要。
+
+2026年12月8〜9日のmicro:bit対応では、s3hのJavaScriptテスト103件、VMのjtV2micro:bitの
+ユニットテストと統合テスト、jtScratchの回帰テスト48件が成功し、V2の実機でScratch拡張を確認した。
+VMの統合テストはs3hを停止した状態で実行する。
 
 ## 推奨する進め方
 
