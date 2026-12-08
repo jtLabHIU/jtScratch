@@ -187,33 +187,183 @@ ScratchのjtV2micro:bit拡張と旧mBlock向けBLE/RESTの復旧は保留する�
   ローカルでのネイティブコンパイル・Electron向け再ビルド・
   ドライバー変更は行っていない。`ETROBO_*` を外した試験プロセスで動作を確認した。
   配布コードではこれらの環境変数を前提にせず、実行環境の情報を利用する。
-- 隔離環境の模擬テスト17件が成功した。配布パッケージでの動作、GATT書き込みは未検証。
+- 隔離環境の模擬テスト17件が成功した。配布パッケージでの動作は未検証。
   s3h本体への依存導入・修正反映はまだ行っていない。
 
-#### 現状と復旧対象
+#### GATT書き込みの隔離実機検証（2026-12-08）
 
-- [startup.js](../repos/s3h/src/startup.js) は通常 `jtWebSockRepeater` を起動する。
-  mBlock向け分岐の `mblock_mod` は `false` で、BLEのrequireと対象名の宣言も
-  コメントアウトされている。生成処理は残っているが、フラグだけでは有効にならない。
-- [jtDevBLE.js](../repos/s3h/src/jtDevice/jtDevBLE.js) と
-  [jtDevMicrobit.js](../repos/s3h/src/jtDevice/jtDevMicrobit.js) は直接
-  `@abandonware/noble` を読み込むが、パッケージ依存からは除外済み。
-  BLE centralとして広告名による発見、接続、GATTサービス・characteristicの発見、
-  読み書きと通知を使うコードがある。
-- `jtDevBLE` はポート4989のHTTPサーバーを生成し、発見したcharacteristicを
-  [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) に登録する。RESTは
-  `/jtDev/microbit/target` を指定しているが、実装はルート全体を検証せず末尾名で
-  振り分ける。不明な要求に応答しない場合があり、CORSは `*`、listen時の
-  アドレスも指定していない。公開範囲、アクセス制御、エラー応答を見直さずに
-  復旧しない。
-- `jtDevBLE` には警告時に呼び出す `_onWarning` と定義名 `_onWarninge` の不一致が
-  ある。調査時点では `jtDevMicrobit` にも同じ不一致があったが、その後の
-  `f0526a2` では修正されている。`jtDevBLE.close()` は空で、停止時のスキャン・接続・HTTPサーバーの
-  後始末も必要。依存を戻すだけでは復旧完了にならない。
+前項と同じ隔離環境・依存関係・接続方式で、GATT書き込みを実機検証した。
+
+- MakeCodeの検証プログラムに `bluetooth.startLEDService()` を追加して
+  V1・V2へ書き込み、校正不要のLEDサービスを書き込み対象にした。
+  設定は引き続き **No Pairing Required**。
+- 隔離コピーの `write()` はread・通知と同様に堅牢化した。closed・エラー時は失敗し、
+  5秒でタイムアウトし、切断時は処理中の書き込みも切断エラーで終了する。
+  未発見のcharacteristicへの書き込みは数値 `-4989` を返さずエラーにする。
+  処理中のread・writeの失敗通知は共通の集合で管理する。模擬テストは22件に増やし、
+  全件成功した。
+- 検証用の `write.cjs` を追加し、`run.ps1` に `Write`・`ElectronWrite` モードを設けた。
+  表示の消灯書き込み、`scrollingDelay`（uint16）の書き込みとread-backによる照合、
+  `ledMatrixState`（5バイト）の書き込みとread-backによる照合、`ledText` への
+  テキスト書き込みを行い、市松模様とスクロール文字列の表示はボタンAの押下で
+  段階ごとに目視確認した。終了時は `scrollingDelay` を元の値へ戻して照合し、
+  表示を消灯して切断する。
+- V1・V2それぞれで、Windows Node.js `24.23.0` とElectron `42.11.18` の
+  計4通り全てが成功した。bindingは `NobleWinrt`、prebuilt読み込み・
+  `ETROBO_*` なしの条件も前項と同じ。
+- 書き込んだ `scrollingDelay` は切断・再接続後も保持されており、
+  書き込みが実機へ反映されたことを別接続からのreadでも確認した。
+- 最初の試行では、終了時の消灯書き込みが1回だけ5秒でタイムアウトした。
+  原因は未特定で、その後の4回の完走では再現しなかった。切り分け用に
+  消灯書き込みへ1回だけの再試行とログを追加している。
+- コンソール出力は実行完了までユーザーに見えないため、目視確認は本体表示の変化
+  （消灯から市松模様への遷移）を合図にボタンAを押す方式にした。
+- 配布パッケージでの動作、`writeWithoutResponse`、長いペイロードの分割は未検証。
+
+#### 磁力計キャリブレーションの隔離実機検証（2026-12-08）
+
+磁力計の校正が必要時に自動で行われるかを、前項と同じ隔離環境で実機検証した。
+V2で分析・検証し、その後V1で確認した。実行環境はWindows Node.js `24.23.0` のみで、
+Electronでは未検証。
+
+- 検証用の `magneto.cjs` を追加し、`run.ps1` に `Magneto`（読み取りのみ）と
+  `MagnetoCalibrate`（校正要求）、各Electron版のモードを設けた。
+  `magnetometerBearing` は2バイトのuint16、`magnetometerCalibration` の通知は
+  1バイト（0:未要求、1:要求、2:成功、3:失敗）として扱う。
+- MakeCodeの検証プログラムに `bluetooth.startMagnetometerService()` を追加した。
+  V1ではボタン・LED・磁力計の3サービスを有効にすると本体に `020`（メモリ不足）が
+  表示されて起動しなかったため、V1はボタン・磁力計の2サービスに減らした。
+  V1で多数のBLEサービスを同時に提供する構成は使えない可能性が高い。
+- **BLEからのbearing読み取りでは自動校正は始まらない。** V1・V2とも、未校正時に
+  bearingを繰り返し読んでも本体の表示は変わらず、校正の通知も届かなかった。
+  ファームウェアのソースの調査でも、BLEのread時に校正を始める処理はなく、
+  自動校正はプログラム側で `heading()` を呼んだ場合に限られることを確認した。
+- 未校正時のbearingの値はV1とV2で異なる。V2は2バイトの `0` を返し、真北と区別できない。
+  V1は0バイトの空の値を返すため、未校正を判別できる。
+- V2では、`magnetometerCalibration` に `1` を書き込むと本体で傾けるゲームが始まり、
+  完了時に通知 `2` だけが届いた（`1` の通知はない）。完了後はbearingが有効な値を返した。
+  校正結果は電源の再投入後と、同じhexの再書き込み後も保持された。
+- V1では、BLEから `1` を書き込むと約4秒以内に本体がハングし（LEDが一部点灯したまま停止）、
+  接続が切れた。3回試行し、いずれも同じだった。V1はBLEからの校正要求を使えない。
+- V1では代わりに、`input.calibrateCompass()` を呼ぶ校正専用のhexを書き込んで本体で校正し、
+  BLE用のhexへ書き戻したところ、BLEからbearingが有効な値として読めた。
+  校正結果はフラッシュに保存され、**別のhexへの書き換え後も保持される**。
+- **noble（WinRT）は、GATT操作の処理中に接続が切れるとプロセスごと異常終了する。**
+  V1の校正要求の書き込み後に通知の購読を始めた場合、購読の完了前にV1がハングして
+  接続が切れ、プロセスがアクセス違反（`0xC0000005`）で終了した。2回再現した。
+  購読を書き込みの前に済ませておくと、同じハングでも切断エラーとして正常に処理された。
+  V2で通知待ち中（処理中のGATT操作なし）に電源を抜いた場合も正常に処理された。
+- s3hへの反映では次の点を考慮する。
+  - 通知の購読は接続直後など、書き込みより前に完了させる。
+  - 処理中のGATT操作と相手側の停止・電源断が重なるとs3h全体が落ちるため、
+    Bluetooth処理を別プロセスに分離するか、noble側の修正を検討する。
+  - V1にはBLEからの校正要求を送らず、本体での校正を案内する。
+    V2の未校正判定は値だけではできないため、校正状態の扱いを別途設計する。
+- 方針として、置き方による方角の精度にはシステムとして関与しない。
+  校正データがどの操作で残るかの網羅的な検証は行わず、未校正などで校正が必要なときに
+  ユーザーへ校正を促せればよいものとする。
+- Electronでの動作は後日確認する。`writeWithoutResponse` を含む他のGATT操作の処理中の
+  切断、`magneto.cjs` の模擬テストは未検証・未実施。
+
+#### Bluetooth処理のプロセス分離の隔離検証（2026-12-08）
+
+nobleには手を加えず、nobleが異常終了してもs3h本体が終了しない構成を、
+前項と同じ隔離環境とElectron `42.11.18`（内蔵Node.js `24.19.0`）で検証した。
+
+- 方針として、nobleを直接修正せず、Bluetooth処理をElectronの
+  [`utilityProcess`](https://www.electronjs.org/docs/latest/api/utility-process) で
+  起動する専用プロセスへ分離する。nobleと `jtDevMicrobit` を読み込むのはこのプロセスだけとし、
+  メインプロセスとは `postMessage` で接続・read・write・通知・切断を要求する。
+  GATTのデータはプロセス間を16進文字列で受け渡す。
+- 現行の [startup.js](../repos/s3h/src/startup.js) はmicro:bitを読み込んでいないため、
+  s3hへの組み込み時に最初からこの構成で実装する。
+- 試作として、専用プロセスの `ble-host.cjs` と、メインプロセス側の `supervisor.cjs` を作成した。
+  メインプロセス側は要求ごとのタイムアウト、専用プロセス終了時の処理中の要求の一括失敗、
+  専用プロセスが終了した場合だけの再起動を担う。
+- 専用プロセス内で `process.crash()` を実行する模擬試験では、終了コード
+  `0xC0000005`（実機で観測したアクセス違反と同じ）をメインプロセスが受け取り、
+  処理中の要求は専用プロセスの終了エラーで失敗し、メインプロセスは動作を続け、
+  再起動した専用プロセスとの通信も成功した。
+- 専用プロセス内でnobleは `NobleWinrt` として読み込まれ、V2への接続、
+  磁力計データとbearingのreadが成功した。
+- 接続が切れたときに処理中だったGATT操作ごとの結果は次のとおり。
+  - 処理中の操作なし（通知待ち）: V2の電源断。切断エラーとして正常に処理された。
+  - read中: V2でbearingを連続read中に電源断（84回read後）。切断エラーとして正常に処理され、
+    専用プロセスを再起動せずに再接続できた。
+  - 購読（CCCDへの書き込み）中: V1のハングによる切断で、プロセスがアクセス違反で終了した（2回）。
+- V1のハングは、校正要求後のどの時点で止まるかが毎回異なり（表示途中、TILTのスクロール後の
+  ゲーム開始時など）、購読中の切断は再現性が低い。専用プロセスでの実際のアクセス違反は
+  再現できなかったが、模擬試験で同じ終了コードによる分離を確認しており、十分と判断した。
+- s3hへの反映では、購読を接続直後など書き込みより前に完了させ、専用プロセスの終了時は
+  Scratch側へ切断を通知し、間隔を空けて専用プロセスを再起動する。
+- 配布フォルダー（ASARなし）での `utilityProcess` 起動、`jtScratch start s3h` での動作、
+  Scratch側への切断通知と再接続の流れは未検証。
+
+#### s3h本体への組み込み（2026-12-08）
+
+隔離環境での検証結果をs3h本体へ反映し、ソース実行と配布フォルダーの両方で実機を確認した。
+デバイス制御をs3hが集中的に担う [readme_jtDevice.md](../repos/s3h/src/jtDevice/readme_jtDevice.md)
+の構想は未実装のため、今回はBLEの中継に限定し、値の意味の解釈はScratch側で行う分担とした。
+この分担は暫定で、将来s3h側へ移せるよう、BLEホストには値の解釈を含めていない。
+
+- [jtDevBLE.js](../repos/s3h/src/jtDevice/jtDevBLE.js) を白紙から書き直し、
+  `utilityProcess` で動くBLEホストとした。nobleを読み込むのはこのプロセスだけで、
+  同時に接続するmicro:bitは1台とする。接続時はサービス探索の完了を待ち、
+  notify・indicateに対応するcharacteristicをすべて購読してから成功を返す。
+  スキャンと接続は同時に実行しない。
+- メインプロセス側の監視役として [jtDevBLEHost.js](../repos/s3h/src/jtDevice/jtDevBLEHost.js)
+  を追加した。最初のmicro:bit要求でBLEホストを起動し、要求ごとのタイムアウト、
+  BLEホスト終了時の処理中要求の一括失敗と切断通知、1・2・5・10秒の間隔での再起動を担う。
+  BLEホストの標準出力・標準エラーはパイプで受け取り、`[BLE]` を付けてログに出す
+  （`stdio: 'inherit'` では `jtScratch start s3h` のターミナルに表示されなかった）。
+- [jtDevMicrobit.js](../repos/s3h/src/jtDevice/jtDevMicrobit.js) は隔離環境で検証した版に
+  置き換え、探索完了の判定、`subscribe()` の分離、通知・切断のコールバックを追加し、
+  HTTPサーバーとテストの自動実行を削除した。
+- [jtWebSockRepeater.js](../repos/s3h/src/jtWebSockRepeater.js) に `microbit` ターゲットを追加した。
+  Telloのシーケンサーを通さずに即時処理する。命令は `scan [秒]`、`connect <広告名>`、
+  `disconnect`、`status`、`read <characteristic>`、`write <characteristic> <16進>`、
+  `notified <characteristic>`（最後に届いた通知の16進、未受信なら空文字列）で、
+  GATTの値は16進文字列のまま中継する。最後のクライアントが切断した場合と
+  WebSocketサーバーの終了時はmicro:bitも切断する。
+- `package.json` に `"@abandonware/noble": "npm:@stoprocent/noble@2.8.0"` を追加した。
+  BLEホストはWindowsでは `NOBLE_BINDINGS=win` で起動する。
+- nobleのoptionalなHCI用依存関係は一切使わない方針とし、`jtScratch install` で
+  s3hを `--omit=optional` でインストールするよう変更した。npmは特定のoptional依存関係だけを
+  除外できないため、Electronダウンロード時のプロキシ対応（`global-agent`、`undici`）や
+  Squirrel用の署名（`@electron/windows-sign`）なども導入されない。
+  `package-lock.json` にはHCIがoptionalとして記録されるが、インストールはされない。
+- 学内ネットワークのUTMがHTTPSを検査する場合があり、WSL側がその証明書を信頼していなかったため、
+  Linuxの `nvm install` が失敗した。Windowsの証明書ストアにあるUTMのルート証明書
+  （SHA-1 `D1E88C04E83772A7E82C5C47D5F0527B05A07B18`）をWSLのシステムに登録して解消した。
+  Windows側のnpmとNode.jsは影響を受けなかった。
+- 模擬テストを追加した（jtDevMicrobit 25件、BLEホスト11件、監視役9件、WSRのmicro:bit向け5件）。
+  s3hのJavaScriptテストはWindows Node.jsで102件、Pythonの回帰テストは17件が成功した。
+  Linux Node.jsでは既存の `test_wifi_arp.js` の1件がWindows依存のため失敗する。
+- `jtScratch start s3h` とWebSocketのテスト用クライアントでV2を検証し、スキャン、接続、
+  方角とボタンAのread、`ledText` へのwrite、不正な16進のエラー、ボタンAの通知
+  （押下・解放・長押し）、切断が成功した。
+- 接続中に電源を抜くと、約4秒で処理中のreadが切断エラーになり、`status` が未接続になった。
+  BLEホストは終了せず、電源を戻した後の `connect` で再接続できた。電源が戻るまでの
+  `connect` はスキャンを続けて待つため、s3hのログでは要求の受け付けから完了まで時間が空く。
+- `jtScratch build dist` が成功した。electron-builderはnobleをソースからビルドせず
+  （`buildFromSource=false`）、`noble/build/Release/.forge-meta` を作成しただけで、
+  配布フォルダーにはWinRT用の `prebuilds/win32-x64/node.napi.node` が含まれ、HCIは含まれない。
+  配布版の `jtS3H.exe` でも、ASARなしの構成でBLEホストが起動し、V2とのスキャン・接続・
+  read・write・切断が成功した。
+- 接続時に購読する `magnetometerData`・`magnetometerBearing` は通知の頻度が高く、
+  接続中はBLEホストからメインプロセスへメッセージが流れ続ける。Scratch拡張の実装時に、
+  購読対象の絞り込みや通知の間引きを検討する。
+- [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) は使われなくなったが、
+  jtDeviceの構想が未実装のため変更していない。V1、Electronでの磁力計、Scratch側の拡張は未検証・未実装。
+
+#### 現状と残る課題
+
+- [startup.js](../repos/s3h/src/startup.js) は `jtWebSockRepeater` と、BLEホストの監視役を生成する。
+  mBlock向け分岐の `mblock_mod` は `false` のままで、旧BLE/RESTは復旧していない。
 - scratch-editorの
   [jtV2micro:bit](../repos/scratch-editor/packages/scratch-vm/src/extensions/scratch3_jtv2microbit/index.js)
-  は名前に反してMesh関連の実装で、s3hの旧BLE/RESTを呼ぶmicro:bit専用拡張ではない。
-  この拡張の維持と、mBlock向けBLE/RESTの復旧は別々に判断する。
+  は名前に反してMesh関連の実装で、micro:bit固有のBluetooth操作を含まない。
+  今後、s3hの `microbit` ターゲットを使うブロックをこの拡張に追加する。
 
 #### 候補の比較
 
