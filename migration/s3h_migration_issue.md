@@ -2,7 +2,7 @@
 
 初回調査日: 2026年12月1日
 
-最終更新日: 2026年12月7日
+最終更新日: 2026年12月8日
 
 ## 概要
 
@@ -143,8 +143,52 @@ BMPの各コード単位のエンコード結果を旧版と比較し、一致�
 ### Bluetooth
 
 調査日: 2026年12月6日。s3h `208cca0` とscratch-editor `6b9bbd76b` の
-ソース、および下記の公開資料を調査した。インストール、ドライバー変更、
-Bluetooth通信や実機テストは行っていない。
+ソース、および下記の公開資料を調査した。当日はインストール、ドライバー変更、
+Bluetooth通信や実機テストは行っていない。その後の隔離検証は以下に記録する。
+
+#### micro:bit V1・V2の隔離実機検証（2026-12-08）
+
+当面の目標は `jtDevMicrobit.js` 末尾のテスト相当の処理を動かすことであり、
+ScratchのjtV2micro:bit拡張と旧mBlock向けBLE/RESTの復旧は保留する。
+既存リポジトリのソース・依存関係を変更せず、Windowsの一時ディレクトリに
+`jtDevMicrobit.js` と `jtSleep.js` をコピーして検証した。
+
+- `@stoprocent/noble` 2.8.0を隔離環境で旧require名へのnpm aliasとして導入した。
+  `--omit=optional` でHCI用依存を除外し、`NOBLE_BINDINGS=win` でWinRT経路を指定した。
+  aliasやoptional依存除外の本体への適用方法は未決定。
+- 校正不要のボタンサービスを使い、V1・V2にはMakeCodeの
+  `bluetooth.startButtonService()` を書き込んだ。プロジェクト設定を
+  **No Pairing Required** にした後は通常起動だけで検出できた。
+  A+Bによるペアリングモード移行やWindowsでのペアリング操作は不要。
+  ペアリング不要では近くの第三者も接続可能なため、今回はボタン情報の検証に限定した。
+- 隔離コピーではGATT定義の階層・UUID参照と接続完了待ちを修正した。
+  広告の後続の名前更新も受信し、対象の広告名を完全一致で指定する。
+  通常のread応答を通知として扱わないようにし、購読失敗を明示して、
+  切断時は接続・リスナー・取得済み状態を破棄する。HTTPサーバーは起動しない。
+- Windows x64のNode.js `24.23.0` と、準備済みのElectron `42.11.18`
+  （内蔵Node.js `24.19.0`）で、発見・接続・Aボタンのreadと通知受信を確認した。
+  両環境とも同一プロセス内で切断・再接続し、再度通知を受信した。
+  押下・解放・長押しの値 `1`・`0`・`2` を確認し、試験は正常終了した。
+- V1もV2と同じ隔離コード・依存関係・接続方式で検証した。
+  V1・V2それぞれで、Node.jsとElectronの両方によるread・通知・同一プロセス内の
+  切断後の再接続が成功した。V1用の分岐やネイティブモジュールの変更は不要だった。
+- V1・V2とも、Electron上で通知受信中に電源をOFFにする試験も成功した。
+  切断を検出すると通知待ちがエラーで終了し、その後のread・通知取得も明示的に失敗した。
+  接続先・サービス・characteristic・取得済み状態を破棄したことも確認した。
+  OFFの合図から切断検出まではV1で約7.3秒、V2で約10.8秒だった。
+  操作に要した時間を含むため、実際の電源OFFからの検出時間ではない。
+  電源ON後は同じElectronプロセス内で新しいクライアントを生成して明示的に再接続し、
+  readと押下・解放・長押しの通知が再び成功し、最後に正常終了した。
+  自動再接続や、Node.js単体での電源OFF試験は行っていない。
+- この試験に向け、隔離コピーでは予期しない切断時にも接続情報・通知リスナー・
+  取得済み状態を破棄し、処理中のreadを切断エラーで終了させるよう修正した。
+  処理中のread・通知待ちの失敗と古い状態の破棄は模擬テストでも確認した。
+- 両環境とも `prebuilds/win32-x64/node.napi.node` を読み込み、
+  ローカルでのネイティブコンパイル・Electron向け再ビルド・
+  ドライバー変更は行っていない。`ETROBO_*` を外した試験プロセスで動作を確認した。
+  配布コードではこれらの環境変数を前提にせず、実行環境の情報を利用する。
+- 隔離環境の模擬テスト17件が成功した。配布パッケージでの動作、GATT書き込みは未検証。
+  s3h本体への依存導入・修正反映はまだ行っていない。
 
 #### 現状と復旧対象
 
@@ -176,7 +220,7 @@ Bluetooth通信や実機テストは行っていない。
 | 候補 | 利点 | 制約・未確認事項 |
 |---|---|---|
 | 無効のまま保留 | 現在のインストール・起動に影響を加えない。 | 旧BLE/RESTは利用できない。利用者・対象機器・必要な機能を確認してから復旧要否を決める。 |
-| [`@abandonware/noble` 1.9.2-26](https://registry.npmjs.org/@abandonware%2fnoble/1.9.2-26) | 旧コードと同じAPI系統。MIT。公開版の[Windows binding選択コード](https://unpkg.com/@abandonware/noble@1.9.2-26/lib/resolve-bindings.js)は通常、Windows 10 build 15063以降でWinRTを選ぶ。 | HCIを強制する環境変数や古いWindowsでは別経路になる。以前のnpm失敗はHCI依存のビルドとnoble本体のビルドを含み、実行時にHCIやZadigが必須だったことを意味しない。WinRTでの動作、Node 24・Electron 42と配布物は未検証。 |
+| [`@abandonware/noble` 1.9.2-26](https://registry.npmjs.org/@abandonware%2fnoble/1.9.2-26) | 旧コードと同じAPI系統。MIT。公開版の[Windows binding選択コード](https://unpkg.com/@abandonware/noble@1.9.2-26/lib/resolve-bindings.js)は通常、Windows 10 build 15063以降でWinRTを選ぶ。 | HCIを強制する環境変数や古いWindowsでは別経路になる。以前のnpm失敗はHCI依存のビルドとnoble本体のビルドを含み、実行時にHCIが必須だったことを意味しない。WinRTでの動作、Node 24・Electron 42と配布物は未検証。 |
 | [`@stoprocent/noble` 2.8.0](https://registry.npmjs.org/@stoprocent%2fnoble/2.8.0) | nobleのfork、MIT。[公開版のREADME](https://unpkg.com/@stoprocent/noble@2.8.0/README.md)はイベント・コールバックとPromise API、Windows bindingの改良を説明する。公開版の[選択コード](https://unpkg.com/@stoprocent/noble@2.8.0/lib/resolve-bindings.js)も通常はWindows 10 build 15063以降でWindows bindingを選ぶ。 | 旧コードとの完全互換は未確認。Windows bindingでもネイティブモジュールが必要。OS・環境変数・bindingの選択によりHCIに切り替わり得る。Node/Electron・実機・配布の検証が必要。 |
 | Electronの[Web Bluetooth](https://www.electronjs.org/docs/latest/tutorial/devices) | Electronに組み込まれた仕組みを利用し、nobleへの直接依存を避けられる。 | renderer、デバイス選択・権限処理とmain側へのIPCが必要。Web Bluetoothの `requestDevice` は[secure contextとユーザー操作](https://developer.chrome.com/docs/capabilities/bluetooth)を要し、名前フィルター時には利用するサービスの指定も必要。非表示ウィンドウ・トレイ主体の現行s3hでの操作設計やElectron 42の動作は未検証。 |
 | Node.js用 [`webbluetooth` 7.1.1](https://registry.npmjs.org/webbluetooth/7.1.1) | [公開資料](https://github.com/thegecko/webbluetooth-rs)ではRustのbtleplugとnapi-rsを使用し、Windows向けネイティブバイナリを別パッケージで提供する。ライブラリー本体はMIT。 | nobleとはAPIが異なり、旧コードの書き換えが必要。対象バージョンの依存物・配布ライセンス、ペアリング、Node/Electronと実機の互換性は未検証。旧 `webbluetooth` のバージョンごとは依存ライブラリーのライセンスが異なるため混同しない。 |
@@ -325,10 +369,11 @@ Windowsでeditorとs3hを接続し、jtMeshのホスト開始・終了を確認�
 未取得時にGitHubのlatest releaseから取得し、SHA-256を確認して
 `s3h/packages/WiFiManager` に展開する。取得済みのものは更新せず、
 `asset/WiFiManager.exe` にコピーする。配布時には `packages/` 全体を含め、
-MITライセンスと著作権表示を残す。ffplayはGyanの最新release essentialsをSHA-256検証し、
-Zadigはlibwdiの最新GitHub releaseを取得しWindows署名とライセンスを確認する。
+MITライセンスと著作権表示を残す。ffplayはGyanの最新release essentialsのSHA-256を検証する。
 各パッケージは再利用し、実行ファイルをassetへコピーする。Windows以外では取得しない。
 出力はローカル実行用であり、他者への再配布時は各ライセンスと対応ソースの条件を別途確認する。
+
+2026年12月8日にZadigの同梱をやめた。
 
 2026年12月7日に未使用の `asset/WlanScan.exe` を削除してGitの追跡対象から外し、
 `.gitignore` に再追加防止ルールを加えた。READMEの旧説明もWiFiManagerの説明に更新した
