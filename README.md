@@ -105,6 +105,27 @@ changes. The update does not fetch or merge repository changes, and does not
 rebuild jtS3H. Source changes without a Node.js version change do not trigger
 this update; run `jtScratch build dist` when a new distribution is needed.
 
+## Update repositories
+
+```sh
+jtScratch repos pull [editor|desktop|s3h|jtScratch ...]
+jtScratch repos push [editor|desktop|s3h|jtScratch ...]
+```
+
+These commands update or publish scratch-editor (`editor`), scratch-desktop
+(`desktop`), s3h, and this addon itself (`jtScratch`, including `records/`)
+with fast-forward only; without a target they handle all four, with the addon
+last because pulling it may replace the running scripts. `pull` runs
+`git pull --ff-only` on the current branch. For scratch-editor,
+scratch-desktop, and s3h it takes the same lock as `build` and `start` for that
+target, so stop a running `start` (or wait for a build) first. `push` fetches the upstream and pushes the current branch to it only when
+the upstream can fast-forward; a branch that is behind or has diverged is not
+pushed, and the command asks you to pull first. Neither command forces,
+merges, or rebases. A repository that is not on a branch or has no upstream is
+reported as an error, the remaining repositories are still processed, and the
+command exits with status 1 if any repository failed. Both commands access the
+network, and `push` publishes commits to the remote.
+
 ## Development and builds
 
 The following commands run with Windows Node.js from an activated etrobo shell:

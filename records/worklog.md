@@ -156,6 +156,18 @@
   37秒で終わり（以前は約4分）、GUIがリンクのままで、3つのリポジトリの `git status --short` が空であることを確認しました。
   Node.js更新時の確認は [backlog.md](backlog.md) に残しました。
 
+### リポジトリを更新するコマンド（`jtScratch repos pull|push`）
+
+- **きっかけ**：別のマシンで開発サーバーの変更検出を確認しようとしたところ、scratch-editorが
+  `origin/jtScratch-desktop` より2コミット遅れており、確認対象の修正（scratch-editor `66b2139b7`）が入っていませんでした。
+  修正がないため、VMの変更は配信される `gui.js` に反映されませんでした（以前の問題の再現）。リポジトリを最新にするコマンドがありませんでした。
+- **対処**：`scripts/repos` を加えました。`jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]` で、
+  scratch-editor・scratch-desktop・s3hとjtScratch自体（`records/` を含む）を、追跡先とfast-forwardだけでpull・pushします。
+  pullは `git pull --ff-only` で、scratch-editor・scratch-desktop・s3hでは `build`・`start` と同じロックを取ります。
+  pushは追跡先をfetchし、追跡先が手元のブランチの祖先の場合だけpushします。jtScratchは最後に処理します。
+  README.md・AGENTS.mdに記載し、bareリポジトリを使った回帰テストを加えました。
+- **あわせて修正**：`.gitignore` の `repos`（リポジトリへのリンク用）が `scripts/repos` にも当てはまっていたため、`/repos` にしました。
+
 ### このセッションの終了時の状態
 
 - 移行段階を終え、記録を `records/` に整理したところでセッションを終えました。次の作業は別のマシンで行います。

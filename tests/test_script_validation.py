@@ -697,6 +697,149 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertIn("jtScratch install failed", result.stderr)
             self.assertFalse(capture.exists())
 
+    def test_repos_pull_and_push_fast_forward_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            addon = root / "jtScratch"
+            environment = os.environ.copy()
+            environment.update(
+                ETROBO_ADDON=str(root),
+                GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="test@example.invalid",
+                GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+            )
+
+            def git(*arguments, cwd=None):
+                return subprocess.run(
+                    ["git", *arguments], cwd=cwd, env=environment,
+                    check=True, capture_output=True, text=True,
+                ).stdout.strip()
+
+            def commit(directory, name):
+                (directory / name).write_text(name)
+                git("add", name, cwd=directory)
+                git("commit", "-q", "-m", name, cwd=directory)
+
+            # Each repository is cloned from a bare remote; the seed clone acts as another machine.
+            for name, clone in (
+                ("jtScratch", addon),
+                ("scratch-editor", addon / "repos/scratch-editor"),
+                ("scratch-desktop", addon / "repos/scratch-desktop"),
+                ("s3h", addon / "repos/s3h"),
+            ):
+                remote = root / "remotes" / f"{name}.git"
+                git("init", "-q", "--bare", "-b", "main", str(remote))
+                seed = root / "seed" / name
+                git("clone", "-q", str(remote), str(seed))
+                git("checkout", "-q", "-b", "main", cwd=seed)
+                if name == "jtScratch":
+                    (seed / ".gitignore").write_text("/repos\n/logs\n")
+                    git("add", ".gitignore", cwd=seed)
+                commit(seed, "initial")
+                git("push", "-q", "origin", "main", cwd=seed)
+                git("clone", "-q", str(remote), str(clone))
+            (addon / "scripts").mkdir()
+            shutil.copyfile(ADDON_DIR / "scripts/operation-locks.sh", addon / "scripts/operation-locks.sh")
+
+            def repos(*arguments):
+                return subprocess.run(
+                    ["/bin/bash", str(ADDON_DIR / "scripts/repos"), *arguments],
+                    env=environment, capture_output=True, text=True,
+                )
+
+            editor = addon / "repos/scratch-editor"
+            other = root / "seed/scratch-editor"
+
+            # Usage, version, and argument errors.
+            result = repos("--help")
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("usage: jtScratch repos pull|push", result.stdout)
+            self.assertEqual(repos("--version").returncode, 0)
+            for arguments in ((), ("fetch",), ("pull", "unknown")):
+                with self.subTest(arguments=arguments):
+                    result = repos(*arguments)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Error:", result.stderr)
+
+            # Pull fast-forwards the selected repository only.
+            commit(other, "remote-change")
+            git("push", "-q", "origin", "main", cwd=other)
+            result = repos("pull", "desktop")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((editor / "remote-change").exists())
+            commit(root / "seed/jtScratch", "addon-change")
+            git("push", "-q", "origin", "main", cwd=root / "seed/jtScratch")
+            result = repos("pull")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((editor / "remote-change").exists())
+            self.assertTrue((addon / "addon-change").exists())
+            self.assertIn("jtScratch repos pull completed.", result.stdout)
+            self.assertLess(result.stdout.index("== pull s3h"), result.stdout.index("== pull jtScratch"))
+
+            # The addon itself can be pushed on its own.
+            commit(addon, "addon-local")
+            result = repos("push", "jtScratch")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                git("rev-parse", "main", cwd=root / "remotes/jtScratch.git"),
+                git("rev-parse", "HEAD", cwd=addon),
+            )
+
+            # Push sends local commits when the upstream can fast-forward.
+            commit(editor, "local-change")
+            result = repos("push", "editor")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                git("rev-parse", "main", cwd=root / "remotes/scratch-editor.git"),
+                git("rev-parse", "HEAD", cwd=editor),
+            )
+
+            # A behind or diverged branch is neither pushed nor merged.
+            git("pull", "-q", "--ff-only", cwd=other)
+            commit(other, "remote-only")
+            git("push", "-q", "origin", "main", cwd=other)
+            commit(editor, "local-only")
+            local_head = git("rev-parse", "HEAD", cwd=editor)
+            remote_head = git("rev-parse", "main", cwd=root / "remotes/scratch-editor.git")
+            result = repos("push", "editor")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Run 'jtScratch repos pull' first", result.stderr)
+            self.assertEqual(git("rev-parse", "main", cwd=root / "remotes/scratch-editor.git"), remote_head)
+            result = repos("pull", "editor")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=editor), local_head)
+            self.assertIn("failed for: scratch-editor", result.stderr)
+
+            # Other repositories continue after a failure, and the result still fails.
+            git("reset", "-q", "--hard", "HEAD~1", cwd=editor)
+            git("checkout", "-q", "--detach", cwd=addon / "repos/s3h")
+            result = repos("pull")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue((editor / "remote-only").exists())
+            self.assertIn("detached HEAD", result.stderr)
+            self.assertIn("failed for: s3h", result.stderr)
+            git("checkout", "-q", "main", cwd=addon / "repos/s3h")
+
+            # A running build or start of the same target blocks pull without waiting.
+            holder = subprocess.Popen(
+                ["flock", str(addon / "logs/operation-editor.lock"), "sleep", "30"],
+                env=environment,
+            )
+            try:
+                for _ in range(50):
+                    if subprocess.run(
+                        ["flock", "-n", str(addon / "logs/operation-editor.lock"), "true"],
+                    ).returncode != 0:
+                        break
+                    subprocess.run(["sleep", "0.1"])
+                result = repos("pull", "editor")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("already being built or run", result.stderr)
+                self.assertEqual(repos("pull", "s3h").returncode, 0)
+            finally:
+                holder.kill()
+                holder.wait()
+
     def test_unknown_subcommand_reports_error_on_stderr(self):
         environment = os.environ.copy()
         environment["ETROBO_ADDON"] = str(ADDON_DIR.parent)

@@ -148,5 +148,5 @@ vite.config.ts.timestamp-*
 # Turbo Repo
 .turbo
 
-# repository pool
-repos
+# repository pool (only the top-level link, not scripts/repos)
+/repos

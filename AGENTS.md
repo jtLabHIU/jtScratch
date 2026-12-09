@@ -19,6 +19,7 @@
 - `scripts/build` はeditor、s3h、Desktop、配布物を対象にビルドします。
 - `scripts/build-editor.sh` はGUIと指定された関連workspaceをビルドし、必要に応じてDesktopにリンクします。
 - `scripts/start` はeditor、s3h、Desktopを対象に開発用の実行を開始します。
+- `scripts/repos` はscratch-editor、scratch-desktop、s3hとjtScratch自体を、それぞれの追跡先とfast-forwardだけでpull・pushします。
 - `scripts/operation-locks.sh` は対象ごとの同時実行を制限します。
 - Windows側の起動、変更監視、プロセス停止には `scripts/` 内のPowerShellを使用します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
@@ -54,6 +55,7 @@ jtScratch build dist
 jtScratch start [editor] [--rebuild|--refresh]
 jtScratch start s3h
 jtScratch start desktop
+jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]
 ```
 
 ## 作業前の確認
@@ -94,6 +96,10 @@ jtScratch build dist
 jtScratch start [editor] [--rebuild|--refresh]
 jtScratch start s3h
 jtScratch start desktop
+
+# リポジトリをfast-forwardだけで更新・送信
+jtScratch repos pull [editor|desktop|s3h|jtScratch ...]
+jtScratch repos push [editor|desktop|s3h|jtScratch ...]
 
 # 環境の無効化
 jtScratch activate deactivate
@@ -168,6 +174,13 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - 呼び出し元を識別するためにアドオン管理外のファイルを変更する必要がある場合は、変更前にユーザーに確認します。
 - `jtScratch activate deactivate` または `jtScratch activate --deactivate` では、Linux側のNode.jsをnvmのデフォルトバージョンに戻します。Windows側のNode.jsバージョンは変更しなくても構いません。
 - 有効化または無効化の最後に対話Bashを起動し、カレントディレクトリをアドオンディレクトリにします。
+
+## リポジトリ更新の仕様
+
+- `jtScratch repos pull` は、対象のリポジトリの現在のブランチで `git pull --ff-only` を実行します。scratch-editor・scratch-desktop・s3hでは対象の `build`・`start` と同じロックを取り、実行中の場合は待たずにエラーにします。
+- `jtScratch repos push` は、追跡先をfetchし、追跡先が現在のブランチの祖先の場合だけ `git push <remote> HEAD:<追跡先>` を実行します。遅れや分岐がある場合はpushせず、`repos pull` を案内します。forceは使いません。
+- 対象は `editor`（scratch-editor）、`desktop`（scratch-desktop）、`s3h`、`jtScratch`（アドオン自体。`records/` などを含む）で、省略時は4つすべてです。pullで実行中のスクリプト自体が書き換わる場合があるため、jtScratchは最後に処理します。
+- ブランチが外れている場合や追跡先がない場合はそのリポジトリをエラーにし、他のリポジトリの処理は続けます。1つでも失敗した場合は、失敗したリポジトリを示して終了コード1を返します。
 
 ## ビルド仕様（現行実装）
 
