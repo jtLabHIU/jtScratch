@@ -9,7 +9,7 @@
 | リポジトリ | ブランチ | 最新の関連コミット |
 |---|---|---|
 | s3h | `dev_3.0` | `cecfa6e` feat: add micro:bit forget command and quiet polling logs |
-| scratch-editor | `jtScratch-desktop` | `2a04a0750` fix(vm): call the micro:bit compass "コンパス" in jtV2micro:bit |
+| scratch-editor | `jtScratch-desktop` | `66b2139b7` fix(gui): pick up workspace changes in the dev server |
 | jtScratch | `main` | install・文書の改善と、V1の確認結果を記録したこのメモ |
 
 pushの状況は各リポジトリの `git status` で確認してください。
@@ -26,18 +26,12 @@ pushの状況は各リポジトリの `git status` で確認してください�
 
 ## 残りの作業（推奨順）
 
-1. **`start editor` 実行中のVMの変更の反映**（次に行う作業）：GUIのwebpack設定が
-   `resolve.symlinks: false` のため、VMは `node_modules/@scratch/scratch-vm/src/...` 経由で読み込まれ、
-   webpack 5の `snapshot.managedPaths`（既定で `node_modules`）として扱われているとみられます。
-   VMや拡張を編集しても、`jtScratch start editor` を起動し直すまで反映されませんでした。
-   GUIのwebpack設定で `@scratch` のworkspaceを管理対象から外して反映を確認し、
-   AGENTS.mdの検証記録（一時コピーでの検証）を実態に合わせて直します（AGENTS.mdは事前に方針を確認）。
-2. **配布版とソース変更時の自動再起動の確認**：`jtScratch build dist` の配布物で拡張を使う確認と、
+1. **配布版とソース変更時の自動再起動の確認**（次に行う作業）：`jtScratch build dist` の配布物で拡張を使う確認と、
    `jtScratch start s3h` 実行中にs3hのソースを変更したときの自動再起動（実環境では未検証）。
-3. **第2段階のブロック**：加速度、温度、端子など。
-4. **s3hからScratchへの通知（push）**：現在は拡張がボタンを100msごとにポーリングしており、
+2. **第2段階のブロック**：加速度、温度、端子など。
+3. **s3hからScratchへの通知（push）**：現在は拡張がボタンを100msごとにポーリングしており、
    短い押下を取りこぼす場合があります。磁力計の通知が頻繁に流れる件（購読の絞り込み・間引き）も未対応です。
-5. **コンパスの校正状態の真偽値ブロック（候補）**：方角は数値として使うため、未校正でも案内の文は返さず、
+4. **コンパスの校正状態の真偽値ブロック（候補）**：方角は数値として使うため、未校正でも案内の文は返さず、
    空の値のままとします。切り分け用に「コンパスが校正されている」のようなブロックを第2段階で検討します。
    V1は方角が空かどうかで判定できますが、V2は未校正でも0を返すため別の判定方法が必要です。
 
@@ -64,7 +58,6 @@ V1はボタン・LED・磁力計の3サービスを開始するとメモリ不�
   `cmd.exe /c "node ..\..\node_modules\tap\dist\esm\run.mjs --disable-coverage test\unit\test_extension_jtv2microbit.js test\integration\internal-extension.js"`
   s3hのテストは [s3hのREADME](../repos/s3h/README.md) にある `node --test` のコマンドをWindows側で実行します。
 - VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
-- `jtScratch start editor` の実行中にVM（拡張を含む）を変更した場合は、現状では起動し直すまで反映されません。
 - `jtScratch start` をエージェントのバックグラウンドで起動して止めると、Ctrl+Cの処理が走らず
   Windows側のプロセスが残ります。editorとs3hは、ユーザーのターミナルで起動してもらうのが確実です。
   残った場合は、コマンドラインの `jtScratch-start-…` のトークンを指定して `scripts/windows-stop.ps1` で止めます。

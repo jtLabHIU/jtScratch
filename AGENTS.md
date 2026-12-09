@@ -324,6 +324,14 @@ git --no-pager diff
   - VMの移動ブロックの処理を一時的に変更すると、再コンパイルとブラウザの再読み込みが
     自動的に行われ、10歩のブロックの移動量が10から20になった。VMの事前ビルドは行っていない。
     元のリポジトリのファイルは変更しておらず、他の種類の変更は未検証。
+  - 実際のリポジトリでは、GUIのwebpack設定が `resolve.symlinks: false` のため、VMは
+    `node_modules/@scratch/scratch-vm/src/...` 経由で読み込まれる。webpack 5は `node_modules` を
+    `snapshot.managedPaths` として扱って個々のファイルの変更を確認しないため、VMの変更は
+    開発サーバーを起動し直すまで反映されなかった（一時コピーでの検証では `node_modules` を
+    経由していなかったとみられる）。
+  - GUIのwebpack設定（開発サーバー用）で `@scratch` のworkspaceを `managedPaths` から外し、
+    Windowsの `start editor` 実行中にVMの拡張を編集すると、起動し直さずに配信される `gui.js` へ
+    反映されることを確認した（2026-12-09）。WSL側からの置き換え型の書き込み（`sed -i`）でも反映された。
 - 【解決済】通常の `build editor` と `start editor` ではVMの変更検出・ビルドを行わない方針。
   - 変更のないVMのWindows npmビルドは2回とも約22秒かかった。通常のビルドの実測であり、
     監視中の再ビルド時間ではない。
