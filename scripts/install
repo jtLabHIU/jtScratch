@@ -248,6 +248,81 @@ if [ "$?" != "0" ]; then
     exit 1
 fi
 
+# List package files whose content is unchanged but whose file mode differs from Git.
+# npm rewrites package.json and package-lock.json, and files written from Windows
+# can appear executable in WSL even when their content is the same.
+list_mode_only_package_changes() {
+    local repository="$1"
+    local all_changes content_changes
+    local pathspec=(':(glob)**/package.json' ':(glob)**/package-lock.json')
+
+    all_changes="$(git -C "$repository" diff --name-only -- "${pathspec[@]}")" || return 1
+    content_changes="$(git -C "$repository" -c core.fileMode=false diff --name-only -- "${pathspec[@]}")" || return 1
+    comm -23 <(printf '%s\n' "$all_changes" | sed '/^$/d' | sort) \
+        <(printf '%s\n' "$content_changes" | sed '/^$/d' | sort)
+}
+
+# Restore Git's file mode on package files that npm changed without changing their content.
+# Files that already had a mode-only change before npm ran are left as they were.
+restore_package_file_modes() {
+    local repository="$1"
+    local before="$2"
+    local log="$3"
+    local after file mode
+
+    after="$(list_mode_only_package_changes "$repository")"
+    if [ "$?" != "0" ]; then
+        echo "Warning: Could not check package file modes in $repository" | tee -a "$log" >&2
+        return
+    fi
+    while IFS= read -r file; do
+        if [ -z "$file" ]; then
+            continue
+        fi
+        mode="$(git -C "$repository" ls-files --stage -- "$file" | cut -d ' ' -f 1)"
+        if [ "$mode" == "100644" ]; then
+            chmod a-x -- "$repository/$file"
+        elif [ "$mode" == "100755" ]; then
+            chmod a+x -- "$repository/$file"
+        else
+            echo "Warning: Unexpected Git file mode '$mode' for $repository/$file" | tee -a "$log" >&2
+            continue
+        fi
+        if [ "$?" != "0" ]; then
+            echo "Warning: Could not restore the file mode of $repository/$file" | tee -a "$log" >&2
+            continue
+        fi
+        echo "Restored the file mode of $file changed by npm." | tee -a "$log"
+    done < <(comm -13 <(printf '%s\n' "$before" | sed '/^$/d' | sort) \
+        <(printf '%s\n' "$after" | sed '/^$/d' | sort))
+}
+
+# Record package files that already had a mode-only change before npm runs.
+# If they cannot be checked, file modes are not restored after npm.
+record_package_file_modes() {
+    local repository="$1"
+    local log="$2"
+
+    unset package_modes_recorded
+    package_modes_before="$(list_mode_only_package_changes "$repository")"
+    if [ "$?" != "0" ]; then
+        echo "Warning: Could not check package file modes in $repository; they will not be restored after npm." | tee -a "$log" >&2
+        return
+    fi
+    package_modes_recorded="recorded"
+}
+
+# Restore file modes after npm only when they were recorded before npm ran.
+restore_recorded_package_file_modes() {
+    local repository="$1"
+    local log="$2"
+
+    if [ -z "$package_modes_recorded" ]; then
+        return
+    fi
+    restore_package_file_modes "$repository" "$package_modes_before" "$log"
+}
+
 # function to install a repository
 set -o pipefail
 unset incomplete
@@ -352,6 +427,7 @@ install_repository() {
     # install npm dependencies; s3h omits optional ones so that noble's HCI binding is never installed
     echo "Installing npm dependencies for $name ..." | tee -a "$log_file"
     echo "This may take several minutes. npm may print nothing for a while after the last script output (for example \"Prepare script complete\") while it audits packages and finishes the installation." | tee -a "$log_file"
+    record_package_file_modes "$repo_dir" "$log_file"
     if [ "$name" == "s3h" ]; then
         bash -c 'cd "$1" && npm install --omit=optional' jtScratch-install "$repo_dir" 2>&1 | tee -a "$log_file"
     else
@@ -361,6 +437,7 @@ install_repository() {
         echo "Error: Could not install $name dependencies. See $log_file" >&2
         exit 1
     fi
+    restore_recorded_package_file_modes "$repo_dir" "$log_file"
     echo "Finished installing npm dependencies for $name." | tee -a "$log_file"
 }
 
@@ -454,11 +531,13 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
         if [ "$name" == "s3h" ]; then
             install_action="install-without-optional"
         fi
+        record_package_file_modes "$repo_dir" "$log_file"
         windows_npm "$repo_dir" "$install_action" 2>&1 | tee -a "$log_file"
         if [ "$?" != "0" ]; then
             echo "Error: Could not install Windows dependencies for $name. See $log_file" >&2
             exit 1
         fi
+        restore_recorded_package_file_modes "$repo_dir" "$log_file"
         echo "Finished installing Windows npm dependencies for $name." | tee -a "$log_file"
         if [ "$name" == "s3h" ] && [ ! -f "$repo_dir/node_modules/electron/dist/electron.exe" ]; then
             echo "Installing Windows Electron for s3h (network access may be required) ..." | tee -a "$log_file"

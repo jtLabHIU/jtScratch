@@ -900,6 +900,61 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertIn("may be for Linux", result.stderr)
         self.assertIn(str(self.desktop.parent / "s3h"), result.stderr)
 
+    def test_install_restores_package_file_modes_changed_by_npm(self):
+        git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
+        for name in ("scratch-editor", "scratch-desktop", "s3h"):
+            repository = self.desktop.parent / name
+            (repository / "node_modules/.bin").mkdir(parents=True, exist_ok=True)
+            (repository / "node_modules/.bin/tool.cmd").touch()
+            (repository / "package.json").write_text("{}\n")
+            (repository / "package-lock.json").write_text("{}\n")
+            os.chmod(repository / "package.json", 0o644)
+            os.chmod(repository / "package-lock.json", 0o644)
+            subprocess.run(["git", "init", "-q", str(repository)], check=True)
+            subprocess.run([*git, "-C", str(repository), "add", "package.json", "package-lock.json"], check=True)
+            subprocess.run([*git, "-C", str(repository), "commit", "-q", "-m", "init"], check=True)
+        (self.desktop.parent / "s3h/node_modules/electron/dist").mkdir(parents=True)
+        (self.desktop.parent / "s3h/node_modules/electron/dist/electron.exe").touch()
+        (self.desktop.parent / "s3h/scripts").mkdir()
+        (self.desktop.parent / "s3h/scripts/install-external-apps.sh").write_text("exit 0\n")
+        (self.desktop.parent / "scratch-editor/.nvmrc").write_text("20\n")
+        editor = self.desktop.parent / "scratch-editor"
+        # A mode-only change made before npm runs must be kept.
+        os.chmod(editor / "package.json", 0o755)
+        nvm = self.root / "nvm"
+        nvm.mkdir()
+        (nvm / "nvm.sh").write_text("nvm() { return 0; }\n")
+        self.mock("sudo", "exit 0")
+        self.mock("dpkg", "echo i386")
+        self.mock("pwsh", "exit 0")
+        self.mock("npm", "exit 1")
+        # Simulate Windows npm rewriting the lock file of the repository being installed,
+        # in install order; the desktop lock file also changes content.
+        self.mock("powershell.exe", (
+            'if [[ "$*" == *"-Action install"* ]]; then\n'
+            '    count="$(cat "$REPOS/count" 2>/dev/null || echo 0)"\n'
+            '    names=(scratch-editor scratch-desktop s3h)\n'
+            '    name="${names[$count]}"\n'
+            '    echo "$((count + 1))" > "$REPOS/count"\n'
+            '    chmod a+x "$REPOS/$name/package-lock.json"\n'
+            '    if [ "$name" = scratch-desktop ]; then echo "{ }" > "$REPOS/$name/package-lock.json"; fi\n'
+            'fi\n'
+        ))
+        self.environment.update(NVM_DIR=str(nvm), REPOS=str(self.desktop.parent))
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts/install"), "--no-clone"],
+            env=self.environment, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("scratch-editor", "s3h"):
+            mode = (self.desktop.parent / name / "package-lock.json").stat().st_mode & 0o777
+            self.assertEqual(mode, 0o644, name)
+        self.assertIn("Restored the file mode of package-lock.json changed by npm.", result.stdout)
+        # Content changes and earlier mode changes are left for the user to review.
+        desktop_mode = (self.desktop / "package-lock.json").stat().st_mode & 0o777
+        self.assertEqual(desktop_mode, 0o755)
+        self.assertEqual((editor / "package.json").stat().st_mode & 0o777, 0o755)
+
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),
         "Windows PowerShell and wslpath are required",
