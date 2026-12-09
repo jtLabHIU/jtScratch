@@ -506,6 +506,11 @@ class WindowsCommandsTests(unittest.TestCase):
             result = self.run_command("start", "editor")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("editor is already being built or run", result.stderr)
+            self.assertIn("stop it with Ctrl+C in its terminal", result.stderr)
+            result = self.run_command("build", "editor")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("editor is already being built or run by another jtScratch command", result.stderr)
+            self.assertIn('press Ctrl+C in the terminal running "jtScratch start editor"', result.stderr)
             result = self.run_command("start", "s3h")
             self.assertEqual(result.returncode, 0, result.stderr)
         finally:
