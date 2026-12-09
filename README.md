@@ -16,7 +16,10 @@ including existing checkouts. Activation does not require s3h. On Windows this u
 Windows npm after installing Windows Node.js; the repository location must be
 on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
 sequentially (`--foreground-scripts`) to avoid races in native package caches;
-this may increase installation time. s3h is installed with `--omit=optional`
+this may increase installation time. npm may print nothing for a while after
+the last script output (for example "Prepare script complete") while it audits
+packages and finishes the installation; the installer reports when each
+repository's dependencies are installed. s3h is installed with `--omit=optional`
 so that noble's optional HCI Bluetooth binding is never installed; s3h uses
 the Windows WinRT stack. npm cannot omit a single optional package, so s3h's
 other optional dependencies (for example proxy support for Electron downloads
