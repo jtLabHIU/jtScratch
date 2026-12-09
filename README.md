@@ -227,7 +227,11 @@ with the old ones.
 
 The build and start processes can be slow on machines with limited memory. As
 a reference, processing on an 8 GB machine can take five times as long as on a
-32 GB machine. During a build, VS Code may mistake a temporarily unresponsive
+32 GB machine. `start editor` runs the dev server with a 4096 MB Node.js heap
+(`--max-old-space-size=4096`) because recompiling after a change can exceed
+the default heap, about 2 GB on an 8 GB machine, and stop the server with
+"JavaScript heap out of memory". If `NODE_OPTIONS` is set in the Windows
+environment, it is used instead. During a build, VS Code may mistake a temporarily unresponsive
 WSL environment for a hang, which can cause the build to fail. If a build
 fails this way, run it from an etrobo shell started in shell mode, or from the
 addon terminal opened with `addonman open jtScratch terminal`, instead of

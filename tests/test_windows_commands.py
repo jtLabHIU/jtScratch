@@ -1035,7 +1035,8 @@ class WindowsCommandsTests(unittest.TestCase):
                 "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = $env:JTS_TEST_ROOT }\n"
             )
             (root / "npm.cmd").write_bytes(
-                b"@echo off\r\necho mock npm %*\r\necho NODE_ENV=%NODE_ENV%\r\nexit /b 7\r\n"
+                b"@echo off\r\necho mock npm %*\r\necho NODE_ENV=%NODE_ENV%\r\n"
+                b"echo NODE_OPTIONS=%NODE_OPTIONS%\r\nexit /b 7\r\n"
             )
             windows_root = subprocess.check_output(["wslpath", "-w", str(root)], text=True).strip()
             environment = os.environ.copy()
@@ -1061,6 +1062,27 @@ class WindowsCommandsTests(unittest.TestCase):
                     self.assertIn(f"mock npm {expected}", result.stdout)
                     if node_env:
                         self.assertIn(f"NODE_ENV={node_env}", result.stdout)
+                    self.assertNotIn("--max-old-space-size", result.stdout)
+
+            # The editor dev server gets a larger heap unless NODE_OPTIONS is already set.
+            for node_options, expected in (
+                ("", "NODE_OPTIONS=--max-old-space-size=4096"),
+                ("--max-old-space-size=6144", "NODE_OPTIONS=--max-old-space-size=6144"),
+            ):
+                with self.subTest(node_options=node_options):
+                    command = (
+                        f"$env:NODE_OPTIONS = '{node_options}'; "
+                        "& (Join-Path $env:JTS_TEST_ROOT 'windows-npm.ps1') "
+                        "-Directory $env:JTS_TEST_ROOT -Action workspace-start "
+                        "-Workspace '@scratch/scratch-gui'; exit $LASTEXITCODE"
+                    )
+                    result = subprocess.run(
+                        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                        env=environment, capture_output=True, text=True, errors="replace",
+                    )
+                    self.assertEqual(result.returncode, 7, result.stdout + result.stderr)
+                    self.assertIn("mock npm run start --workspace @scratch/scratch-gui", result.stdout)
+                    self.assertIn(expected, result.stdout)
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

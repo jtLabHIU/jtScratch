@@ -135,6 +135,12 @@ try {
         elseif ($Action -eq 'start' -or $Action -eq 'workspace-start' -or $Action -eq 's3h-start') {
             $env:NODE_ENV = 'development'
             if ($Action -ne 's3h-start') { $env:PORT = [string]$Port }
+            # The editor dev server can exceed the default heap (about 2 GB on an 8 GB machine)
+            # when it recompiles after a change. Raise it unless the user set NODE_OPTIONS.
+            if ($Action -eq 'workspace-start' -and [string]::IsNullOrEmpty($env:NODE_OPTIONS)) {
+                $env:NODE_OPTIONS = '--max-old-space-size=4096'
+                Write-Host 'Using a 4096 MB Node.js heap for the editor dev server (set NODE_OPTIONS to override).'
+            }
         }
         # Keep Desktop's link to the local GUI when the global link points to the same GUI;
         # npm install would replace it with the registry GUI and fetch that GUI's dependencies.
