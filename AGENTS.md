@@ -40,6 +40,7 @@ Windows側での実行を優先し、Ubuntu側での実行方法や依存関係�
 - Windows側のNode.jsでの動作を基本とし、Ubuntu側での動作も将来的に可能にします。
 - Scratch Desktopとs3hは、同じバージョンのElectronを使用します。依存関係の更新時には両方の指定と動作を確認します。
 - s3hのパッケージャーはelectron-builderを使用し、Scratch Desktopと同じバージョンを使用します。s3hはASARを使用せず、従来どおり展開されたフォルダー形式で生成します。
+- Node.js（npm）の更新時には、インストールのログで `allowScripts` の警告を確認します。npm 11.21.3では未承認のインストールスクリプトは警告を出して実行されますが、既定が厳格（エラーやスキップ）に変わった場合は、各リポジトリの `package.json` への `allowScripts` の設定やインストール手順を見直します。
 - `build` と `start` は、対象を指定しない場合はeditorを対象とします。
 - 基本的な処理は極力Bashで行い、Windows PowerShellは必要な場合に限って使用します。
 - Ctrl+Cでは、その起動に属するWindows側のプロセスだけを停止します。Scratchのウィンドウは保存確認なしで閉じる場合があるため、事前にプロジェクトを保存します。Electronのプロセス出力はターミナルへ転送します。

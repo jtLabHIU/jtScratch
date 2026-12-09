@@ -10,10 +10,6 @@
 
 ## jtScratch（環境・コマンド）
 
-- **npm 11の `allowScripts` の警告**：Windows npmでのインストール時に、`canvas`、`esbuild`、
-  `@parcel/watcher`、`playwright-chromium` などについて
-  `install scripts not yet covered by allowScripts` の警告が出ます。警告だけで済んでいるのか、
-  スクリプトが実行されていないのかは未確認です。
 - **npmの監査（audit）による待ち時間**：インストールの最後にnpmが何も表示しないまま監査を行うため、
   止まったように見えます（メッセージで案内するよう対処済み）。`--no-audit` で監査を省く案もありますが、
   脆弱性の報告が出なくなるため採用していません。

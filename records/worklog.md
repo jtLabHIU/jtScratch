@@ -91,6 +91,27 @@
   README.md・AGENTS.mdの記載と回帰テストも合わせました。
 - **確認**：回帰テスト（模擬環境）のみ。実環境での有効化は未確認です。
 
+### npm 11の `allowScripts` の警告の調査
+
+- **問題**：Windows npmでのインストール時に `install scripts not yet covered by allowScripts` の警告が出ており、
+  警告だけで済んでいるのか、スクリプトが実行されていないのかが分かりませんでした。
+- **調査**：helper（`scripts/windows-npm.ps1`）が使うnvm-windowsのnpmは11.21.3で、`strict-allow-scripts`・
+  `ignore-scripts` は `false`、各リポジトリに `allowScripts` の指定はありません。npm 11.21.3のソースでは、
+  `allowScripts` で明示的に `false` とされたパッケージだけがスキップされ、未承認のものは警告を出して実行されます
+  （`strict-allow-scripts` が `true` のときだけエラー）。WSL側の同じnpm 11.21.3で、postinstallでファイルを作る
+  ローカルの依存パッケージをインストールし、警告が出たうえでスクリプトが実行されることを確かめました。
+  この警告は、新たに導入したパッケージだけでなく、依存関係ツリー内の未承認のパッケージをすべて列挙します
+  （「up to date」のときにも出ます）。
+- **成果物の確認**：canvas（`canvas.node`）、playwright-chromium（`%LOCALAPPDATA%\ms-playwright` のChromium）、
+  esbuild・@parcel/watcher・unrs-resolver（Windows向けのパッケージ）、electron-winstaller（7z）、
+  s3hのnoble（`prebuilds/win32-x64`）が揃っていました。
+- **結論**：現在は警告だけで、スクリプトは実行されています。対処は行いません。
+  npmの更新時に警告の扱いを確認する決まりを、AGENTS.mdの「今後の開発方針」に加えました。
+- **参考**：Windowsの `%APPDATA%\npm` に古いnpm 11.1.0がグローバル導入されており、PATHではnvm-windowsのnpmより
+  先にあります。helperはnvm-windowsのnpmを優先するため影響はありませんが、手作業で `npm` を実行すると11.1.0が使われます。
+  scratch-desktopの `node_modules` にはlockfileにあるesbuild（scratch-l10n→tsx経由）がありませんが、
+  ローカルのGUIをリンクした際に元のGUI経由の依存関係が外れたためとみられ、この警告とは関係ありません。
+
 ### このセッションの終了時の状態
 
 - 移行段階を終え、記録を `records/` に整理したところでセッションを終えました。次の作業は別のマシンで行います。
