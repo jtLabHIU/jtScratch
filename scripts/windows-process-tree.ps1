@@ -21,12 +21,15 @@ function Stop-OwnedProcessTree {
             }
         }
     }
-    for ($i = $ordered.Count - 1; $i -ge 0; $i--) {
-        $expected = $ordered[$i]
+    # Stop parents before their children. Stopping children first makes Electron report
+    # crashed helper processes and start new ones that are not in the captured list.
+    # Children that exit with their parent are skipped below; if such a process ID has
+    # already been reused by another process, the captured process is gone and is skipped too.
+    foreach ($expected in $ordered) {
         $current = Get-CimInstance Win32_Process -Filter "ProcessId = $($expected.ProcessId)"
         if ($null -eq $current) { continue }
         if ($current.CreationDate -ne $expected.CreationDate -or $current.Name -ne $expected.Name) {
-            throw "Process $($expected.ProcessId) changed before it could be stopped."
+            continue
         }
         try {
             kill $current.ProcessId -ErrorAction Stop

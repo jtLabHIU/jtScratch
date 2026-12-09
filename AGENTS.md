@@ -356,10 +356,15 @@ git --no-pager diff
 #### s3h・Desktop
 - 【解決済】s3hのソース変更時はs3hを自動再起動し、editorには干渉しない。
   - 現行のs3hはwebpackではなくElectronで直接動作するため、変更監視と再起動が必要。
-    変更監視と再起動は模擬プロセスで検証したが、実環境では未検証。
+    変更監視と再起動は模擬プロセスで検証し、Windowsの実環境でもソースの変更による
+    自動再起動を確認した（2026-12-09）。
   - Ctrl+Cで監視用のPowerShellが先に終了するとElectronが残る問題があったため、
     Electronの起動引数にも起動ごとのトークンを付けて停止対象とした。
     Windowsで `start s3h` のCtrl+C後にs3hのプロセスが残らないことを確認した。
+  - 停止処理は子プロセスから止めていたため、s3hの自動再起動時にElectronが子プロセスの
+    異常終了としてERRORを出し、子プロセスを起こし直していた。親から止める順に変更し、
+    Windowsで `start s3h` の自動再起動でERRORが出ないこと、`start s3h`・`start editor`・
+    `start desktop` のCtrl+C後にプロセスが残らないことを確認した（2026-12-09）。
 - 【解決済】Desktop起動時は毎回VM・GUIとDesktopをビルドする。
   起動後の変更の自動反映は求めず、再起動で反映する。
   - Windowsで `start desktop` のビルド・起動とCtrl+Cによる停止を確認した。
