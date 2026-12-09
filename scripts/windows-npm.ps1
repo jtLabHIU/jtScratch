@@ -3,7 +3,7 @@ param (
     [Parameter(Mandatory = $true)]
     [string]$Directory,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('install', 'install-without-optional', 'install-electron', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
+    [ValidateSet('install', 'install-without-optional', 'desktop-install', 'install-electron', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
         'start', 'workspace-start', 's3h-start', 'workspace-build', 'gui-clean', 'gui-dist',
         'gui-register', 'gui-link', 'build-info')]
     [string]$Action,
@@ -35,6 +35,24 @@ function Find-WindowsNodeCommand {
         return $command.Source
     }
     return $null
+}
+
+# Return the resolved target of a link, or nothing when the path is missing or not a link.
+function Resolve-LinkTarget {
+    param ([Parameter(Mandatory = $true)][string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item -or -not $item.LinkType -or -not $item.Target) {
+        return $null
+    }
+    $target = [string]@($item.Target)[0]
+    if (-not [IO.Path]::IsPathRooted($target)) {
+        $target = Join-Path (Split-Path -Parent $item.FullName) $target
+    }
+    $resolved = Resolve-Path -LiteralPath $target -ErrorAction SilentlyContinue
+    if ($null -eq $resolved) {
+        return $null
+    }
+    return $resolved.ProviderPath
 }
 
 try {
@@ -82,6 +100,8 @@ try {
         'install' { @('install', '--foreground-scripts') }
         # s3h never uses noble's optional HCI binding; npm can only omit all optional dependencies.
         'install-without-optional' { @('install', '--foreground-scripts', '--omit=optional') }
+        # Desktop installs plainly unless the registered local GUI link can be kept (see below).
+        'desktop-install' { @('install', '--foreground-scripts') }
         'rebuild-dependencies' { @('rebuild', '--foreground-scripts') }
         'clean' { @('run', 'clean') }
         'fetch' { @('run', 'fetch') }
@@ -115,6 +135,21 @@ try {
         elseif ($Action -eq 'start' -or $Action -eq 'workspace-start' -or $Action -eq 's3h-start') {
             $env:NODE_ENV = 'development'
             if ($Action -ne 's3h-start') { $env:PORT = [string]$Port }
+        }
+        # Keep Desktop's link to the local GUI when the global link points to the same GUI;
+        # npm install would replace it with the registry GUI and fetch that GUI's dependencies.
+        # The global link is per Node.js version with nvm-windows, so it may be missing.
+        if ($Action -eq 'desktop-install') {
+            $globalRoot = & $npm 'root' '-g'
+            if ($LASTEXITCODE -ne 0 -or -not $globalRoot) {
+                throw 'Could not locate the Windows npm global package directory.'
+            }
+            $desktopTarget = Resolve-LinkTarget (Join-Path $Directory 'node_modules\@scratch\scratch-gui')
+            $globalTarget = Resolve-LinkTarget (Join-Path $globalRoot '@scratch\scratch-gui')
+            if ($desktopTarget -and $desktopTarget -eq $globalTarget) {
+                Write-Host "Keeping the Desktop link to the local GUI: $desktopTarget"
+                $npmArgs = @('link', '@scratch/scratch-gui', '--no-save', '--foreground-scripts')
+            }
         }
         # Avoid replacing a global GUI package or link owned by another checkout.
         if ($Action -eq 'gui-register') {

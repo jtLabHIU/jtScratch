@@ -29,6 +29,13 @@ other optional dependencies (for example proxy support for Electron downloads
 and Squirrel signing) are omitted as well. If s3h's Windows Electron executable
 is missing after npm install, the installer runs Electron's installer with
 Windows Node.js; this may download Electron and modifies s3h's `node_modules`.
+When scratch-desktop's GUI is already linked to the same local GUI as the
+Windows npm global link (as `build desktop` leaves it), the installer installs
+Desktop's dependencies with `npm link @scratch/scratch-gui --no-save` instead
+of `npm install`, so the link is kept and the registry GUI and its dependencies
+are not fetched again. Otherwise, for example after a Node.js version change
+(the nvm-windows global link is per version), it runs `npm install`, which
+replaces the link with the registry GUI until the next `build desktop`.
 The installer reads
 the Node.js version from `scratch-editor/.nvmrc`, installs and activates it
 with nvm, and installs nvm itself if needed. It uses `sudo apt` to install

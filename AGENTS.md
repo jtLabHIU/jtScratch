@@ -145,6 +145,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - WindowsではWindows側のNode.jsを準備した後、各リポジトリの依存関係をWindows npmでインストールします。ネイティブパッケージのキャッシュ競合を防ぐため、`--foreground-scripts` でライフサイクルスクリプトを直列実行します。`.bin` に `.cmd` がない場合はLinux向け依存関係の可能性があるため、削除せずエラーにします。この判定では混在を完全には検出できません。
 - s3hの依存関係は `--omit=optional` でインストールし、nobleのoptionalなHCI用依存関係を一切導入しません。npmは特定のoptional依存関係だけを除外できないため、s3hの他のoptional依存関係（Electronダウンロード時のプロキシ対応やSquirrel用の署名など）も導入されません。
 - s3hのWindows npmインストール後にElectron実行ファイルがない場合は、Windows Node.jsでElectronのインストーラーを実行し、実行ファイルの生成を確認します。ダウンロードが必要になる場合があります。
+- scratch-desktopのGUIが、Windows npmのグローバルリンクと同じローカルのGUIにリンクされている場合は、`npm install` の代わりに `npm link @scratch/scratch-gui --no-save` で依存関係をインストールし、リンクを保ちます。`npm install` ではリンクがレジストリ版のGUIに置き換わり、その依存関係を取得し直すためです。nvm-windowsのグローバルリンクはNode.jsのバージョンごとにあるため、Node.jsの更新後などリンクが一致しない場合は `npm install` を使い、次の `build desktop` でリンクし直します。
 - `--no-clone` の場合も、システムパッケージやnvmなど、リポジトリがなくても準備できる環境はインストールします。既存リポジトリの依存関係も必要に応じて準備します。
 - `scratch-editor/.nvmrc` がない場合など、必要なNode.jsバージョンを特定できない場合は、Node.jsをインストールしません。
 - `--no-clone` でリポジトリが不足している場合や `.nvmrc` がない場合は、`jtScratch install` を実行するようユーザーに案内します。既存の `repos` リンクがある場合はリンク先を指定したコマンドを示し、ない場合は引数なしのコマンドと別のクローン先を絶対パスで追加する方法を示します。両方に該当する場合も案内は1回だけにします。

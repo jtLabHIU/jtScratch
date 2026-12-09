@@ -531,6 +531,10 @@ if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then
         if [ "$name" == "s3h" ]; then
             install_action="install-without-optional"
         fi
+        # Desktop keeps its link to the local GUI when it can, instead of the registry GUI.
+        if [ "$name" == "scratch-desktop" ]; then
+            install_action="desktop-install"
+        fi
         record_package_file_modes "$repo_dir" "$log_file"
         windows_npm "$repo_dir" "$install_action" 2>&1 | tee -a "$log_file"
         if [ "$?" != "0" ]; then

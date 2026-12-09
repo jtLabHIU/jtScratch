@@ -11,10 +11,9 @@
 
 ## jtScratch（環境・コマンド）
 
-- **installのパーミッション復元の実環境での確認**：npmが変えた `package.json`・`package-lock.json` の
-  パーミッションを戻す処理（jtScratch `e77f5a6`）は、模擬テストでしか確認していません。次に実環境で
-  `jtScratch install` を実行したときに `Restored the file mode of ... changed by npm.` が表示され、
-  installの後に各リポジトリの `git status --short` が空になることを確認します。
+- **Node.js更新時のDesktopのGUIリンクの確認**：nvm-windowsのグローバルリンクはNode.jsのバージョンごとにあるため、
+  Node.jsの更新時の有効化では、installがscratch-desktopに `npm link` ではなく `npm install` を使い、その後の
+  `build desktop --refresh` でリンクし直されるはずです。次に `.nvmrc` のNode.jsを更新したときに確認します。
 - **別のマシンでの開発サーバーの変更検出の確認**：`start editor` の実行中にVMを編集して反映されること
   （scratch-editor `66b2139b7`）は、1台のWindowsでしか確認していません。
 - **開発上の注意の置き場所**：[worklog.md](worklog.md) に残した開発上の注意（UTMの証明書、

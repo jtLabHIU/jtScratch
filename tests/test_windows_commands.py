@@ -863,7 +863,8 @@ class WindowsCommandsTests(unittest.TestCase):
         calls = (self.root / "calls").read_text().splitlines()
         self.assertEqual(len(calls), 6)
         self.assertIn("setup-windows-node.ps1", calls[0])
-        self.assertTrue(all(line.endswith("-Action install") for line in calls[1:3]))
+        self.assertTrue(calls[1].endswith("-Action install"))
+        self.assertTrue(calls[2].endswith("-Action desktop-install"))
         self.assertTrue(calls[3].endswith("-Action install-without-optional"))
         self.assertTrue(calls[4].endswith("-Action install-electron"))
         self.assertTrue(electron.is_file())
@@ -1140,6 +1141,84 @@ class WindowsCommandsTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("already exists and does not point to", result.stderr)
             self.assertNotIn("unexpected link", result.stdout)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_desktop_install_keeps_a_matching_gui_link(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:TEMP)"], text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch desktop ", dir=temporary_parent) as temporary:
+            root = Path(temporary)
+            shutil.copyfile(ROOT / "scripts/windows-npm.ps1", root / "windows-npm.ps1")
+            # Point NVM_SYMLINK at the test root so the mock npm is preferred over real copies.
+            (root / "windows-environment.ps1").write_text(
+                "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = $env:JTS_TEST_ROOT }\n"
+            )
+            (root / "gui").mkdir()
+            (root / "other-gui").mkdir()
+            (root / "desktop/node_modules/@scratch").mkdir(parents=True)
+            (root / "global/@scratch").mkdir(parents=True)
+            (root / "npm.cmd").write_bytes(
+                b'@echo off\r\nif "%1"=="root" (echo %JTS_TEST_ROOT%\\global& exit /b 0)\r\n'
+                b'echo mock npm %*\r\nexit /b 0\r\n'
+            )
+            environment = os.environ.copy()
+            environment["JTS_TEST_ROOT"] = subprocess.check_output(
+                ["wslpath", "-w", str(root)], text=True,
+            ).strip()
+            environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_ROOT"]))
+
+            def junction(link, target):
+                command = (
+                    "$link = Join-Path $env:JTS_TEST_ROOT $env:JTS_LINK; "
+                    "if (Test-Path -LiteralPath $link) { (Get-Item -LiteralPath $link -Force).Delete() }; "
+                    "[void](New-Item -ItemType Junction -Path $link "
+                    "-Target (Join-Path $env:JTS_TEST_ROOT $env:JTS_TARGET))"
+                )
+                link_environment = environment.copy()
+                link_environment.update(JTS_LINK=link, JTS_TARGET=target)
+                link_environment["WSLENV"] += ":JTS_LINK:JTS_TARGET"
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", command],
+                    env=link_environment, check=True, capture_output=True,
+                )
+
+            def desktop_install():
+                command = (
+                    "& (Join-Path $env:JTS_TEST_ROOT 'windows-npm.ps1') "
+                    "-Directory (Join-Path $env:JTS_TEST_ROOT 'desktop') -Action desktop-install; "
+                    "exit $LASTEXITCODE"
+                )
+                result = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                    env=environment, capture_output=True, text=True, errors="replace",
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return result.stdout
+
+            plain = "mock npm install --foreground-scripts"
+            linked = "mock npm link @scratch/scratch-gui --no-save --foreground-scripts"
+
+            # Without any GUI link, Desktop installs from its package.json.
+            self.assertIn(plain, desktop_install())
+
+            # A Desktop link without the global link (for example after a Node.js update) is not kept.
+            junction(r"desktop\node_modules\@scratch\scratch-gui", "gui")
+            self.assertIn(plain, desktop_install())
+
+            # A global link to a different GUI is not used.
+            junction(r"global\@scratch\scratch-gui", "other-gui")
+            self.assertIn(plain, desktop_install())
+
+            # Matching Desktop and global links keep the local GUI.
+            junction(r"global\@scratch\scratch-gui", "gui")
+            output = desktop_install()
+            self.assertIn(linked, output)
+            self.assertIn("Keeping the Desktop link to the local GUI", output)
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

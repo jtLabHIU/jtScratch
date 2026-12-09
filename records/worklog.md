@@ -125,6 +125,37 @@
   引き継ぎ事項」を、すべて [backlog.md](backlog.md) へ移しました。分類はアーカイブに合わせ、Bluetoothの節は
   既存のmicro:bitの節とまとめ、重複していた第2段階のブロックは1項目にしました。アーカイブは更新していません。
 
+### installのパーミッション復元の実環境での確認（jtScratch `e77f5a6`）
+
+- **準備**：scratch-desktopの `package-lock.json` に、復元処理を入れる前のinstall（2026-12-08）でついた
+  パーミッションだけの変更（`100644 → 100755`）が残っていました。npmの実行前からある変更は復元しない仕様のため、
+  確認の前に `chmod 644` で戻し、3つのリポジトリの `git status --short` が空であることを確かめました。
+- **確認**：Windowsで `jtScratch install --no-clone` を実行し、scratch-editorとscratch-desktopで
+  `Restored the file mode of package-lock.json changed by npm.` が表示され、install後に3つのリポジトリの
+  `git status --short` が空であることを確認しました。s3hではnpmがパーミッションを変えず、メッセージは出ませんでした。
+- **あわせて分かったこと**：scratch-desktopのinstallで、esbuildなどのpostinstallが `allowScripts` の警告の対象のまま
+  実行されることを実際の出力でも確かめました。また、installでDesktopのGUIリンクがレジストリ版に置き換わることが
+  分かりました（次の項目で対処）。
+
+### installでDesktopのGUIリンクを保つ
+
+- **問題**：`build desktop` はscratch-desktopで `npm link @scratch/scratch-gui --no-save` を実行してローカルのGUIに
+  リンクしますが、installの `npm install` は `package.json` のとおりレジストリ版のGUI（13.7.4-svg）に戻し、その依存関係
+  （415パッケージ）を取得し直していました（約4分）。次の `build desktop` でそれらは再び外れます。
+- **確認**：scratch-desktopで `npm link @scratch/scratch-gui --no-save` を2回実行しました。1回目は415パッケージを外して
+  リンクし（72秒）、2回目は追加・削除なしで15秒で終わり、`package-lock.json` も変わりませんでした。
+  `npm link` も `npm install` と同じく、lockfileに従って依存関係ツリー全体をインストールします。
+- **対処**：helperに `desktop-install` を加え、installはscratch-desktopにこれを使うようにしました。DesktopのGUIリンクと
+  Windows npmのグローバルリンクが同じGUIを指す場合だけ `npm link @scratch/scratch-gui --no-save --foreground-scripts` を、
+  それ以外は従来どおり `npm install --foreground-scripts` を実行します。nvm-windowsのグローバル（`C:\nvm4w\nodejs`）は
+  Node.jsのバージョンごとのディレクトリを指すため、Node.jsの更新後はグローバルリンクがなく、`npm link` がレジストリから
+  取得しようとするのを避けるためです。README.md・AGENTS.mdにも記載し、ジャンクションを使った回帰テストを加えました。
+- **確認**：実際のscratch-desktopで `desktop-install` を実行し、リンクを保つ処理が選ばれて12秒で終わり、
+  scratch-editor・scratch-desktopの `git status --short` が空のままであることを確認しました。その後、Windowsで
+  `jtScratch install --no-clone` 全体を実行し、scratch-desktopで `Keeping the Desktop link to the local GUI` が表示されて
+  37秒で終わり（以前は約4分）、GUIがリンクのままで、3つのリポジトリの `git status --short` が空であることを確認しました。
+  Node.js更新時の確認は [backlog.md](backlog.md) に残しました。
+
 ### このセッションの終了時の状態
 
 - 移行段階を終え、記録を `records/` に整理したところでセッションを終えました。次の作業は別のマシンで行います。
