@@ -12,8 +12,8 @@ class MigrationAssetsTests(unittest.TestCase):
     def test_copies_assets_via_repos_link_from_another_directory(self):
         with tempfile.TemporaryDirectory(prefix="migration test ") as temporary:
             root = Path(temporary)
-            migration = root / "addon/migration"
-            shutil.copytree(ADDON_DIR / "migration", migration)
+            migration = root / "addon/records/migration"
+            shutil.copytree(ADDON_DIR / "records/migration", migration)
             target = root / "repository target"
             editor = target / "scratch-editor"
             editor.mkdir(parents=True)
@@ -40,9 +40,9 @@ class MigrationAssetsTests(unittest.TestCase):
     def test_missing_editor_does_not_create_repository(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            migration = root / "addon/migration"
+            migration = root / "addon/records/migration"
             migration.mkdir(parents=True)
-            shutil.copyfile(ADDON_DIR / "migration/migrate.sh", migration / "migrate.sh")
+            shutil.copyfile(ADDON_DIR / "records/migration/migrate.sh", migration / "migrate.sh")
             result = subprocess.run(
                 ["bash", str(migration / "migrate.sh")],
                 cwd=root, capture_output=True, text=True,

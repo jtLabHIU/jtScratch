@@ -1,0 +1,110 @@
+# jtScratch 作業記録
+
+対応した事項について、何が問題で、どのように対処し、どう確認したかを記録します。
+これから実施する事項は [backlog.md](backlog.md) にあります。
+移行段階（2026年12月9日まで）の詳しい経緯は、アーカイブ
+[s3h_migration_issue.md](migration/s3h_migration_issue.md) にあります。
+
+## 2026-12-09
+
+### micro:bit対応（jtV2micro:bit）の完了
+
+- s3hはBLEを `utilityProcess` のBLEホスト（`jtDevBLE.js`）で動かし、監視役（`jtDevBLEHost.js`）が
+  再起動を担います。nobleが落ちてもs3h本体は落ちません。WSRの `microbit` ターゲットで
+  `scan`・`connect`・`disconnect`・`status`・`read`・`write`・`notified`・`forget` を受け付け、
+  GATTの値は16進文字列のまま中継します（s3h `cecfa6e` まで）。
+- Scratch拡張jtV2micro:bitは、接続（5文字の名前）、切断、接続状態、ボタンのハット（イベント型）と
+  真偽値、文字・LED表示、消去、方角、コンパスの校正（V2のみ）、返答のブロックを持ちます。
+  値の解釈は拡張側で行う暫定の分担です（scratch-editor `70158f9a8`）。
+- V2の実機で、上記のブロックをすべて確認しました（2026-12-08〜09、前のPCでの作業）。
+- **V1の確認**：V1はボタン・LED・磁力計の3サービスを開始するとメモリ不足（エラー020）で起動しないため、
+  2つのプログラムに分けて確認しました。
+  1. ボタン・磁力計：接続（返答が「…(V1) に接続しました。」）、ボタン、方角、「コンパスを校正する」、
+     切断を確認しました。未校正の方角は空の値で、校正を促す案内は「micro:bitからの返答」に出ます。
+     校正ブロックはV1へ書き込まず、本体で校正するよう案内します。LEDサービスがないため、
+     文字・LED表示ではサービスが有効でないことを伝える案内が出ます。
+  2. ボタン・LED：V1で起動し、文字表示、LEDマトリクス表示、消去を確認しました。
+- **配布版の確認**：`jtScratch build dist` の配布物の `jtS3H.exe` からDesktopが起動し、V1・V2の実機を
+  操作できること、Desktopを閉じるとjtS3Hも終了しプロセスが残らないことを確認しました。
+- **表記の統一**：ブロックと返答の「方位磁針」を「コンパス」に統一しました（scratch-editor `2a04a0750`）。
+- 引継ぎメモの手順に「ボタン・LED・磁力計のサービスを開始する」とあり、V1では `020` になる誤りがありました。
+  このメモ（handoff_microbit.md）は、このworklog.mdと [backlog.md](backlog.md) に整理して廃止しました。
+
+### install時のメッセージ（jtScratch `512bef8`）
+
+- **問題**：Windows npmのインストールで、`Prepare script complete` の表示のあと長く止まったように見え、
+  何をしているのか分かりませんでした。npmは最後のスクリプトのあと、何も表示せずに監査と仕上げを行います。
+- **対処**：npmの実行前に、しばらく表示が止まる場合があることを案内し、完了時にリポジトリごとに
+  完了を表示するようにしました。README.mdにも追記しました（jtScratch `0123860`）。
+
+### npmが変えるパッケージファイルのパーミッション（jtScratch `e77f5a6`）
+
+- **問題**：Windows npmが `package.json`・`package-lock.json` を書き直すと、中身が同じでも
+  WSLから実行可能（`100755`）に見え、Gitで変更扱いになりました（scratch-editor、scratch-desktop）。
+- **対処**：npm installの前後で、中身が同じでパーミッションだけが変わったファイルを調べ、
+  npmの実行で新たに変わったものだけをGitに記録されたパーミッションに戻すようにしました。
+  install前からの変更と中身の変更には触れません。回帰テストを追加しました。
+
+### 開発サーバーがVMの変更を反映しない問題（scratch-editor `66b2139b7`、jtScratch `10f7609`）
+
+- **問題**：`jtScratch start editor` の実行中にVM（拡張を含む）を変更しても、開発サーバーを起動し直すまで
+  反映されませんでした。GUIのwebpack設定が `resolve.symlinks: false` のため、VMは
+  `node_modules/@scratch/scratch-vm/src/...` 経由で読み込まれ、webpack 5は `node_modules` を
+  `snapshot.managedPaths` として扱って個々のファイルの変更を確認しませんでした。
+- **対処**：GUIのwebpack設定（開発サーバー用）で、`@scratch` のworkspaceを `managedPaths` から外しました。
+- **確認**：起動し直さずに、エディターでの編集と `sed -i` による置き換えの両方が、配信される `gui.js` に
+  反映されることを確認しました。AGENTS.mdの検証記録も実態に合わせて直しました。
+
+### プロセスの停止順（jtScratch `2adbab8`）
+
+- **問題**：`start s3h` の自動再起動時に、古いElectronが `Network service crashed` や
+  `GPU process exited unexpectedly` のERRORを出していました。停止処理が子プロセスから止めていたため、
+  Electronが子プロセスの異常終了とみなし、起こし直そうとしていました。
+- **対処**：プロセスツリーを親から子の順に止めるようにしました。親と一緒に終了した子プロセスの
+  PIDが別のプロセスに再利用されていた場合は、エラーにせず飛ばします。
+- **確認**：Windowsで `start s3h` の自動再起動でERRORが出ないこと、`start s3h`・`start editor`・
+  `start desktop` のCtrl+C後にプロセスが残らないことを確認しました。
+
+### ロックのエラー文（jtScratch `a7e85b6`）
+
+- **問題**：`start s3h` の実行中に `build dist` を実行すると
+  `s3h is already being built or run by another jtScratch command.` と出て、どうすればよいかが分かりにくい状態でした。
+- **対処**：Ctrl+Cで止めるか、ビルドの完了を待ってから再実行するよう案内する行を加えました。
+
+### 文書と記録の整理
+
+- CLAUDE.mdを追加し、AGENTS.mdを参照するようにしました（jtScratch `b52afe4`）。
+- AGENTS.mdで、`repos/` のリンク先のリポジトリも作業対象とし、各リポジトリの責務を明記しました。
+  scratch-desktopは原則として変更しません（jtScratch `0123860`）。
+- `migration/` を `records/migration/` に移し、移行段階の記録（s3h_migration_issue.md）をアーカイブにしました。
+  未検証・未実施の事項は、アーカイブの末尾「移行段階から開発段階への引き継ぎ事項」にまとめました。
+
+### このセッションの終了時の状態
+
+- 移行段階を終え、記録を `records/` に整理したところでセッションを終えました。次の作業は別のマシンで行います。
+- 第2段階のブロックは取り下げました。次に何をするかは、[backlog.md](backlog.md) とアーカイブの引き継ぎ事項から
+  開発段階の計画として別途決めます。
+- 別のマシンでは、各リポジトリを最新にしてから `jtScratch install --no-clone` を実行し、
+  backlog.mdの「installのパーミッション復元の実環境での確認」もあわせて確認します。
+
+## 開発上の注意（2026-12-09時点）
+
+作業の中で分かった注意点と、その対処です。AGENTS.mdやREADME.mdへ移すかは [backlog.md](backlog.md) で検討します。
+
+- 開発環境の準備は `jtScratch install` に一本化しています。nobleのHCI用のoptional依存関係は使いません
+  （s3hは `--omit=optional` でインストールされます）。
+- 学内ネットワークのUTMがHTTPSを検査するため、WSLでは `nvm install` などが証明書エラーになる場合があります。
+  WindowsにあるUTMのルート証明書（SHA-1 `D1E88C04E83772A7E82C5C47D5F0527B05A07B18`）をPEMで書き出し、
+  `/usr/local/share/ca-certificates/` に置いて `sudo update-ca-certificates` を実行すると解消します。
+- 依存関係はWindowsのnpmで導入されているため、VM・s3hのテストとESLintはWindows側のNode.jsで実行します。
+  例（WSLから、scratch-vmのディレクトリで）:
+  `cmd.exe /c "node ..\..\node_modules\tap\dist\esm\run.mjs --disable-coverage test\unit\test_extension_jtv2microbit.js test\integration\internal-extension.js"`
+  s3hのテストは [s3hのREADME](../repos/s3h/README.md) にある `node --test` のコマンドをWindows側で実行します。
+- VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
+- `jtScratch start` をエージェントのバックグラウンドで起動して止めると、Ctrl+Cの処理が走らず
+  Windows側のプロセスが残ります。editorとs3hは、ユーザーのターミナルで起動してもらうのが確実です。
+  残った場合は、コマンドラインの `jtScratch-start-…` のトークンを指定して `scripts/windows-stop.ps1` で止めます。
+- etrobo環境の `git` は、etroboのPATHを外して実行するラッパーです。nvmのNode.jsもPATHから外れるため、
+  scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
+  nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
+- jtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。

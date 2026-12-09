@@ -23,6 +23,7 @@
 - Windows側の起動、変更監視、プロセス停止には `scripts/` 内のPowerShellを使用します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
+- `records/` は開発記録の配置先です。`records/backlog.md` はこれから実施する事項、`records/worklog.md` は対応した事項の記録です。`records/migration/` は旧版から現行版への移行段階の記録（アーカイブ）と移行用の素材で、以後は更新しません。
 
 内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。
 
@@ -60,6 +61,7 @@ jtScratch start desktop
 2. `README.md`、対象スクリプト、および `jtScratch.code-workspace` の動作を確認する。
 3. 不要な変更、生成物、各リポジトリの既存の未コミットの変更を上書きしない。
 4. 作業前後で `git status --short` を確認する。
+5. 作業前に `records/backlog.md` と `records/worklog.md` を読み、これから実施する事項と最近の対処を把握する。作業後は、対応した事項をworklog.mdに記録してbacklog.mdから外し、新たに見つかった未検証・未実装の事項をbacklog.mdに加える。
 
 各リポジトリの責務は次のとおりです。
 
@@ -126,7 +128,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 
 ## インストール仕様
 
-- リポジトリ取得順は `scratch-editor`、`scratch-desktop`、`s3h` です。有効化時は `s3h` を必須としません。分析は `migration/s3h_migration_issue.md` を参照してください。
+- リポジトリ取得順は `scratch-editor`、`scratch-desktop`、`s3h` です。有効化時は `s3h` を必須としません。分析は `records/migration/s3h_migration_issue.md` を参照してください。
 - `scripts/install` が実際のクローン先を準備し、`repos/` のシンボリックリンクを作成します。リンクを配置するファイルシステムはNTFSなどシンボリックリンクをサポートする必要があることをユーザーに案内します。
 - `--no-clone` なしの `jtScratch install` は、不足しているリポジトリをクローンします。`--no-clone` を指定した場合は、不足しているリポジトリをクローンしません。
 - `--no-clone` を指定し、クローン先が指定されておらず `repos` のリンクが既にある場合は、そのリンク先を利用します。クローン先の指定が既存のリンク先と異なる場合はエラーとし、既存のリンク先は変更しません。

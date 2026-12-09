@@ -6,7 +6,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")" || {
     echo "Error: Could not access the migration directory." >&2
     exit 1
 }
-editor="../repos/scratch-editor"
+editor="../../repos/scratch-editor"
 if [ ! -d "$editor" ]; then
     echo "Error: scratch-editor repository not found at $editor. Run jtScratch install first." >&2
     exit 1
