@@ -10,11 +10,6 @@
 
 ## jtScratch（環境・コマンド）
 
-- **有効化時にs3hを必須としない制限の見直し**：[AGENTS.md](../AGENTS.md) のインストール仕様と
-  [README.md](../README.md) では、有効化時にs3hを必須としていません。移行段階でs3hのインストールが
-  Bluetooth関連のネイティブモジュールのビルドで失敗していたことが理由です。現在はs3hを
-  `--omit=optional` で問題なくインストールできるため、この制限をなくしてよいかもしれません。
-  変更する場合は、`scripts/activate`・`scripts/install`、README.md、AGENTS.md、回帰テストをあわせて見直します。
 - **npm 11の `allowScripts` の警告**：Windows npmでのインストール時に、`canvas`、`esbuild`、
   `@parcel/watcher`、`playwright-chromium` などについて
   `install scripts not yet covered by allowScripts` の警告が出ます。警告だけで済んでいるのか、

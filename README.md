@@ -12,7 +12,7 @@ NTFS).
 The installer clones `scratch-editor`, `scratch-desktop`, and then `s3h` when
 their directories do not already exist. Existing Git repositories are reused
 without cloning, and the installer runs `npm install` for all three repositories,
-including existing checkouts. Activation does not require s3h. On Windows this uses
+including existing checkouts. Activation requires all three repositories. On Windows this uses
 Windows npm after installing Windows Node.js; the repository location must be
 on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
 sequentially (`--foreground-scripts`) to avoid races in native package caches;
@@ -57,8 +57,9 @@ Other operating systems do not install these applications.
 repositories without cloning missing ones. If repositories or `.nvmrc` are
 missing, it asks you to run `jtScratch install` with the repository location.
 When the Node.js version cannot be determined, Node.js and npm dependencies
-are not installed. Missing s3h also makes the installation incomplete, although
-its absence alone does not trigger an automatic installation during activation.
+are not installed. Missing s3h also makes the installation incomplete. Activation
+runs the installer (with `--no-clone` for managed activation) when any of the
+three repositories is missing.
 An existing `repos` link is used when no location is
 specified; an incomplete setup does not create a new link.
 

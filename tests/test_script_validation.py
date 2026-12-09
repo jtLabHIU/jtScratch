@@ -492,7 +492,7 @@ class ScriptValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             addon = root / "jtScratch"
-            for name in ("scratch-editor", "scratch-desktop"):
+            for name in ("scratch-editor", "scratch-desktop", "s3h"):
                 subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
             nvmrc = addon / "repos/scratch-editor/.nvmrc"
             nvmrc.write_text("24.22.2\n")
@@ -635,17 +635,17 @@ class ScriptValidationTests(unittest.TestCase):
                  "rebuild-dependencies scratch-desktop", "build desktop --refresh", "shell activated"],
             )
 
-    def test_managed_activation_does_not_require_s3h(self):
+    def test_activation_requires_all_repositories_including_s3h(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             addon = root / "jtScratch"
-            for name in ("scratch-editor", "scratch-desktop"):
+            for name in ("scratch-editor", "scratch-desktop", "s3h"):
                 subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
             (addon / "repos/scratch-editor/.nvmrc").write_text("20\n")
             scripts = addon / "scripts"
             scripts.mkdir()
             installer = scripts / "install"
-            installer.write_text('#!/bin/sh\necho unexpected-install >&2\nexit 1\n')
+            installer.write_text('#!/bin/sh\necho "install $*" >> "$CALLS"\nexit 10\n')
             installer.chmod(0o755)
             nvm = root / "nvm"
             nvm.mkdir()
@@ -656,23 +656,46 @@ class ScriptValidationTests(unittest.TestCase):
             shell.write_text('#!/bin/sh\nprintf "%s" "$ETROBO_ADDON_JTSCRATCH_ACTIVATION" > "$CAPTURE"\n')
             shell.chmod(0o755)
             (commands / "git").symlink_to(shutil.which("git", path=os.defpath))
+            calls = root / "calls"
+            capture = root / "capture"
             environment = os.environ.copy()
             environment.update(
                 ETROBO_ADDON=str(root), ETROBO_OS="linux",
-                ETROBO_ADDON_ACTIVATION_SOURCE="workspace",
-                NVM_DIR=str(nvm), CAPTURE=str(root / "capture"),
+                NVM_DIR=str(nvm), CAPTURE=str(capture), CALLS=str(calls),
                 PATH=f"{commands}{os.pathsep}{environment['PATH']}",
             )
-            result = subprocess.run(
-                ["/bin/bash", str(ADDON_DIR / "scripts/activate")],
-                env=environment, capture_output=True, text=True,
-            )
+
+            def activate(source):
+                calls.write_text("")
+                capture.unlink(missing_ok=True)
+                run_environment = environment.copy()
+                if source:
+                    run_environment["ETROBO_ADDON_ACTIVATION_SOURCE"] = source
+                return subprocess.run(
+                    ["/bin/bash", str(ADDON_DIR / "scripts/activate")],
+                    env=run_environment, capture_output=True, text=True,
+                )
+
+            # All repositories are present: no installation is needed.
+            result = activate("workspace")
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual((root / "capture").read_text(), "activated")
-            self.assertNotIn("unexpected-install", result.stderr)
+            self.assertEqual(capture.read_text(), "activated")
+            self.assertEqual(calls.read_text(), "")
 
+            # Missing s3h triggers the installer like the other repositories.
+            shutil.rmtree(addon / "repos/s3h")
+            result = activate("workspace")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["install --no-clone"])
+            self.assertEqual(capture.read_text(), "activated")
 
-
+            # Direct activation installs without --no-clone so that s3h can be cloned.
+            installer.write_text('#!/bin/sh\necho "install $*" >> "$CALLS"\nexit 1\n')
+            result = activate("")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(calls.read_text().splitlines(), ["install "])
+            self.assertIn("jtScratch install failed", result.stderr)
+            self.assertFalse(capture.exists())
 
     def test_unknown_subcommand_reports_error_on_stderr(self):
         environment = os.environ.copy()

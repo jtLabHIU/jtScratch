@@ -125,18 +125,16 @@ if [ "$ETROBO_OS" == "win" ]; then
     update_lock_held="locked"
 fi
 
-# Check all repositories before an automatic no-clone installation.
+# Check all required repositories before deciding whether to install.
 unset repositories_missing
-if [ -n "$no_clone" ]; then
-    for repository in scratch-editor scratch-desktop; do
-        repo_dir="$addon_dir/repos/$repository"
-        if [ ! -d "$repo_dir" ] || { [ ! -d "$repo_dir/.git" ] && [ ! -f "$repo_dir/.git" ]; }; then
-            repositories_missing="missing"
-        elif [ "$(git -C "$repo_dir" rev-parse --is-inside-work-tree 2>/dev/null)" != "true" ]; then
-            repositories_missing="missing"
-        fi
-    done
-fi
+for repository in scratch-editor scratch-desktop s3h; do
+    repo_dir="$addon_dir/repos/$repository"
+    if [ ! -d "$repo_dir" ] || { [ ! -d "$repo_dir/.git" ] && [ ! -f "$repo_dir/.git" ]; }; then
+        repositories_missing="missing"
+    elif [ "$(git -C "$repo_dir" rev-parse --is-inside-work-tree 2>/dev/null)" != "true" ]; then
+        repositories_missing="missing"
+    fi
+done
 
 # prepare the Git repository and Node.js environment if they are missing
 if [ ! -d "$scratch_editor_dir" ] || [ ! -f "$nvmrc_file" ] || [ -n "$repositories_missing" ]; then

@@ -79,6 +79,18 @@
 - `migration/` を `records/migration/` に移し、移行段階の記録（s3h_migration_issue.md）をアーカイブにしました。
   未検証・未実施の事項は、アーカイブの末尾「移行段階から開発段階への引き継ぎ事項」にまとめました。
 
+### 有効化時にs3hも必須とする
+
+- **問題**：移行段階でs3hのインストールがBluetooth関連のネイティブモジュールのビルドで失敗していたため、
+  有効化時はs3hを必須としていませんでした。現在はs3hを `--omit=optional` で問題なくインストールできます。
+- **対処**：`scripts/activate` のリポジトリの確認にs3hを加え、scratch-editor・scratch-desktopと同様に、
+  不足していればinstall（managed activationでは `--no-clone`）を呼び出すようにしました。
+  あわせて、この確認を `--no-clone` 時だけでなく直接の `jtScratch activate` でも行うようにしました
+  （従来は直接呼び出しでscratch-desktopが欠けていてもinstallを呼びませんでした）。
+  `scripts/install` はもともとs3hの不足を未完了（終了コード10）として扱っていたため、変更していません。
+  README.md・AGENTS.mdの記載と回帰テストも合わせました。
+- **確認**：回帰テスト（模擬環境）のみ。実環境での有効化は未確認です。
+
 ### このセッションの終了時の状態
 
 - 移行段階を終え、記録を `records/` に整理したところでセッションを終えました。次の作業は別のマシンで行います。
