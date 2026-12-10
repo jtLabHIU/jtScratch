@@ -16,8 +16,6 @@
 ## ビルド・配布・依存関係
 
 - s3hの `npm test` は未実装（個別の模擬テストはある。「テスト」）
-- **s3hの履歴に残る実行ファイル**：公開中の `origin/dev_3.0` の履歴に、削除済みの `asset/ffplay.exe`（GPL v3以降）、
-  `asset/zadig-2.4.exe`、`asset/WlanScan.exe` が残っています。履歴を書き換えるか、そのまま残すかを決めます。
 
 ## Bluetooth・micro:bit（s3h・jtV2micro:bit）
 
