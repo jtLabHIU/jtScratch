@@ -107,6 +107,17 @@ changes. The update does not fetch or merge repository changes, and does not
 rebuild jtS3H. Source changes without a Node.js version change do not trigger
 this update; run `jtScratch build dist` when a new distribution is needed.
 
+### Certificate errors on the campus network
+
+The campus network's UTM inspects HTTPS traffic, so commands such as
+`nvm install` may fail in WSL with a certificate error. To make WSL trust it:
+
+1. On Windows, export the UTM root certificate (SHA-1
+   `D1E88C04E83772A7E82C5C47D5F0527B05A07B18`) in PEM (Base-64) format.
+2. In WSL, copy it to `/usr/local/share/ca-certificates/` with a `.crt`
+   extension.
+3. Run `sudo update-ca-certificates`, and retry the failed command.
+
 ## Update repositories
 
 ```sh

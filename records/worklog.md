@@ -241,24 +241,20 @@
   その後の `build desktop --refresh` でDesktopのGUIがscratch-editorのGUIにリンクし直されました。
   更新の記録も残り、有効化は最後まで通りました。
 
-## 開発上の注意（2026-12-09時点）
+### 開発サーバーで作るページの絞り込みの見送り
 
-作業の中で分かった注意点と、その対処です。AGENTS.mdやREADME.mdへ移すかは [backlog.md](backlog.md) で検討します。
+- `start editor` の開発サーバーがコンパイルするページを `gui` だけに絞る案は、ヒープ上限の引き上げ（4096MB）後の動作が
+  安定しているため、見送りました。遅さやメモリ不足が再び問題になった場合に、改めて検討します
+  （scratch-editorのwebpack設定の変更になります）。
 
-- 開発環境の準備は `jtScratch install` に一本化しています。nobleのHCI用のoptional依存関係は使いません
-  （s3hは `--omit=optional` でインストールされます）。
-- 学内ネットワークのUTMがHTTPSを検査するため、WSLでは `nvm install` などが証明書エラーになる場合があります。
-  WindowsにあるUTMのルート証明書（SHA-1 `D1E88C04E83772A7E82C5C47D5F0527B05A07B18`）をPEMで書き出し、
-  `/usr/local/share/ca-certificates/` に置いて `sudo update-ca-certificates` を実行すると解消します。
-- 依存関係はWindowsのnpmで導入されているため、VM・s3hのテストとESLintはWindows側のNode.jsで実行します。
-  例（WSLから、scratch-vmのディレクトリで）:
-  `cmd.exe /c "node ..\..\node_modules\tap\dist\esm\run.mjs --disable-coverage test\unit\test_extension_jtv2microbit.js test\integration\internal-extension.js"`
-  s3hのテストは [s3hのREADME](../repos/s3h/README.md) にある `node --test` のコマンドをWindows側で実行します。
-- VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
-- `jtScratch start` をエージェントのバックグラウンドで起動して止めると、Ctrl+Cの処理が走らず
-  Windows側のプロセスが残ります。editorとs3hは、ユーザーのターミナルで起動してもらうのが確実です。
-  残った場合は、コマンドラインの `jtScratch-start-…` のトークンを指定して `scripts/windows-stop.ps1` で止めます。
-- etrobo環境の `git` は、etroboのPATHを外して実行するラッパーです。nvmのNode.jsもPATHから外れるため、
-  scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
-  nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
-- jtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。
+### 時間に左右される回帰テストの扱い
+
+- 原因不明で1件だけ失敗した件（2026-12-09）は、個別の課題ではなく方針として扱うことにし、失敗時の対応を
+  [AGENTS.md](../AGENTS.md) の「ビルドと検証」に記載して、backlog.mdから外しました。
+
+### 開発上の注意の振り分け
+
+- この記録の末尾にあった「開発上の注意（2026-12-09時点）」を、主に誰の操作に関わるかで振り分けました。
+  - ユーザーの操作（学内ネットワークのUTMの証明書）は、[README.md](../README.md) へ移しました。
+  - エージェントの操作（Windows側でのテスト、コミットの手順など）は、[AGENTS.md](../AGENTS.md) の
+    「エージェントが作業するときの注意」へ移しました。

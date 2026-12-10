@@ -77,6 +77,30 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 
 このAGENTS.mdは必要に応じて更新してよいが、更新する前に方針をユーザーに確認する。
 
+## エージェントが作業するときの注意
+
+作業の中で新しい注意点が分かった場合は、エージェントが次のように振り分けます。
+`AGENTS.md` へ追記する場合は、`records/backlog.md` を経由せず、チャットでユーザーに確認してから記載します。
+
+- 主にユーザーの操作に関わるもの: `README.md`
+- 主にエージェントの操作に関わるもの: この節
+
+現在の注意は次のとおりです。
+
+- 開発環境の準備は `jtScratch install` に一本化しています。nobleのHCI用のoptional依存関係は使いません。
+- 依存関係はWindowsのnpmで導入されているため、VM・s3hのテストとESLintはWindows側のNode.jsで実行します。
+  - VMの例（WSLから、scratch-vmのディレクトリで）:
+    `cmd.exe /c "node ..\..\node_modules\tap\dist\esm\run.mjs --disable-coverage test\unit\test_extension_jtv2microbit.js test\integration\internal-extension.js"`
+  - s3hのテストは [s3hのREADME](repos/s3h/README.md) にある `node --test` のコマンドをWindows側で実行します。
+- VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
+- `jtScratch start` をバックグラウンドで起動して止めると、Ctrl+Cの処理が走らずWindows側のプロセスが残ります。
+  editorとs3hは、ユーザーのターミナルで起動してもらうのが確実です。残った場合は、コマンドラインの
+  `jtScratch-start-…` のトークンを指定して `scripts/windows-stop.ps1` で止めます。
+- etrobo環境の `git` は、etroboのPATHを外して実行するラッパーです。nvmのNode.jsもPATHから外れるため、
+  scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
+  nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
+- s3hのjtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。
+
 ## コマンド（現行実装）
 
 コマンドは通常、etrobo環境で初期化されたシェルから実行します。
@@ -252,6 +276,10 @@ if ($failed) { throw 'PowerShell syntax check failed.' }
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 ```
+
+回帰テストには時間に左右されるものがあり、メモリの逼迫などでマシンが重いと、変更と関係なく失敗する場合があります
+（2026-12-09に1件発生し、再実行では通りました）。失敗した場合は、再実行する前に失敗したテスト名と出力を残します。
+再実行で通った場合も、黙って済ませずにユーザーへ報告し、`records/worklog.md` に記録します。
 
 あわせて、アドオンディレクトリで変更内容を確認します。
 
