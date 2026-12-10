@@ -19,7 +19,7 @@
 - `scripts/build` はeditor、s3h、Desktop、配布物を対象にビルドします。
 - `scripts/build-editor.sh` はGUIと指定された関連workspaceをビルドし、必要に応じてDesktopにリンクします。
 - `scripts/start` はeditor、s3h、Desktopを対象に開発用の実行を開始します。
-- `scripts/repos` はscratch-editor、scratch-desktop、s3hとjtScratch自体を、それぞれの追跡先とfast-forwardだけでpull・pushします。
+- `scripts/repos` はscratch-editor、scratch-desktop、s3hとjtScratch自体を、それぞれの追跡先とfast-forwardだけでpull・pushします。クローン先の切り替え（`switch`）と、使っていないクローン先の削除（`delete`）も行います。
 - `scripts/operation-locks.sh` は対象ごとの同時実行を制限します。
 - Windows側の起動、変更監視、プロセス停止には `scripts/` 内のPowerShellを使用します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
@@ -32,7 +32,7 @@
 - `repos/scratch-desktop`: https://github.com/jtLabHIU/scratch-desktop.git
 - `repos/s3h`: https://github.com/jtLabHIU/s3h.git
 
-実際のクローン先は `jtScratch install` の引数、または既定の `$ETROBO_USERPROFILE/jtScratchRepos` で決まります。Windows側からもリポジトリを使う処理があるため、Windows環境ではクローン先をWindowsファイルシステムからアクセスできる場所にします。
+実際のクローン先は `jtScratch install` の引数、または既定の `$ETROBO_USERPROFILE/jtScratchRepos` で決まり、`jtScratch repos switch` で切り替えられます。Windows側からもリポジトリを使う処理があるため、Windows環境ではクローン先をWindowsファイルシステムからアクセスできる場所にします。
 
 ## 今後の開発方針
 
@@ -56,6 +56,7 @@ jtScratch start [editor] [--rebuild|--refresh]
 jtScratch start s3h
 jtScratch start desktop
 jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]
+jtScratch repos switch|delete <absolute-path-to-jtScratchRepos>
 ```
 
 ## 作業前の確認
@@ -101,6 +102,12 @@ jtScratch start desktop
 jtScratch repos pull [editor|desktop|s3h|jtScratch ...]
 jtScratch repos push [editor|desktop|s3h|jtScratch ...]
 
+# クローン先を切り替え（なければ用意する）
+jtScratch repos switch <absolute-path-to-jtScratchRepos>
+
+# 使っていないクローン先を削除
+jtScratch repos delete <absolute-path-to-jtScratchRepos>
+
 # 環境の無効化
 jtScratch activate deactivate
 ```
@@ -128,7 +135,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - アドオンの絶対パスは `$ETROBO_ADDON/$addon_name` または `$addon_dir` として扱います。
 - `$NVM_DIR` は未設定時に `$HOME/.nvm` を使用します。
 - Node.jsのバージョンは `repos/scratch-editor/.nvmrc` を正として扱います。
-- `jtScratchRepos` は実際のクローン先です。絶対パスで指定し、未指定時は `$ETROBO_USERPROFILE/jtScratchRepos` を使用します。ただし `--no-clone` で既存の `repos` リンクがある場合はそのリンク先を使用します。Windows環境ではWindowsファイルシステムからアクセス可能な場所を指定します。
+- `jtScratchRepos` は実際のクローン先です。絶対パスで指定し、未指定時は、既存の `repos` リンクがあればそのリンク先を、なければ `$ETROBO_USERPROFILE/jtScratchRepos` を使用します。Windows環境ではWindowsファイルシステムからアクセス可能な場所を指定します。
 - WSLでは、Windows側のパス変換に `wslpath`、Node.jsのセットアップに `powershell.exe` を必要に応じて使用します。
 - `repos` は実際のクローン先を指すシンボリックリンクとし、内部スクリプトからの固定された参照パスとして扱います。既存のリンク先を勝手に削除・変更しません。
 - `ETROBO_ADDON_JTSCRATCH_ACTIVATION` は有効化済みシェルでのみ `activated` を設定します。
@@ -138,7 +145,14 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - リポジトリ取得順は `scratch-editor`、`scratch-desktop`、`s3h` です。有効化時は3つのリポジトリをすべて必須とし、いずれかが不足している場合はインストールを呼び出します。
 - `scripts/install` が実際のクローン先を準備し、`repos/` のシンボリックリンクを作成します。リンクを配置するファイルシステムはNTFSなどシンボリックリンクをサポートする必要があることをユーザーに案内します。
 - `--no-clone` なしの `jtScratch install` は、不足しているリポジトリをクローンします。`--no-clone` を指定した場合は、不足しているリポジトリをクローンしません。
-- `--no-clone` を指定し、クローン先が指定されておらず `repos` のリンクが既にある場合は、そのリンク先を利用します。クローン先の指定が既存のリンク先と異なる場合はエラーとし、既存のリンク先は変更しません。
+- クローン先が指定されておらず `repos` のリンクが既にある場合は、`--no-clone` の有無にかかわらず、そのリンク先を利用します。
+- クローン先の指定が既存のリンク先と異なる場合は、`--no-clone` ではエラーとし、既存のリンク先は変更しません。`--no-clone` なしでは、次の手順でクローン先を切り替えます。`jtScratch repos switch` も同じ処理です。
+  - 旧クローン先のリポジトリに未コミットの変更、未pushのコミット、stash、途中のGit操作がある場合は、その内容を表示してエラーにします。対象の `build`・`start` の実行中もエラーにします。
+  - y/Nで確認します。端末がない場合はエラーにします。
+  - 新しい場所に既存のリポジトリがある場合は、依存関係のインストール前に現在のブランチで `git pull --ff-only` を実行し、失敗した場合はエラーにします。切り替えでない通常のインストールではpullしません。
+  - 新しい場所でクローンと依存関係のインストールを終えてから、`node_modules/@scratch` のリンクが新しい場所を指すことを確認し、旧GUIを指すWindows npmのグローバルリンクを外して、最後に `repos` を張り替えます。途中で失敗した場合、`repos` は旧クローン先のままです。
+  - 切り替え後は操作のロックを解放し、インストールを繰り返さずに `scripts/activate` を実行して、有効化済みの対話シェルで終わります（`ETROBO_ADDON_JTSCRATCH_INSTALLED` で伝えます）。有効化に失敗しても切り替えは元に戻しません。
+  - 旧クローン先は削除せず、生成物は引き継ぎません。
 - `--no-clone` で既存の `repos` リンクがない場合、リポジトリの準備が完了するまで新しいリンクを作成しません。
 - 対象ディレクトリが存在する場合は再cloneせず、Gitリポジトリとして利用します。
 - 既存ディレクトリがGitリポジトリでない場合は、誤った上書きをせずエラーにします。
@@ -181,6 +195,14 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
 - `jtScratch repos push` は、追跡先をfetchし、追跡先が現在のブランチの祖先の場合だけ `git push <remote> HEAD:<追跡先>` を実行します。遅れや分岐がある場合はpushせず、`repos pull` を案内します。forceは使いません。
 - 対象は `editor`（scratch-editor）、`desktop`（scratch-desktop）、`s3h`、`jtScratch`（アドオン自体。`records/` などを含む）で、省略時は4つすべてです。pullで実行中のスクリプト自体が書き換わる場合があるため、jtScratchは最後に処理します。
 - ブランチが外れている場合や追跡先がない場合はそのリポジトリをエラーにし、他のリポジトリの処理は続けます。1つでも失敗した場合は、失敗したリポジトリを示して終了コード1を返します。
+
+## クローン先の削除の仕様
+
+- `jtScratch repos delete` は、y/Nの確認のうえで、指定された場所のscratch-editor・scratch-desktop・s3hだけを削除します。生成物やGit管理外のファイルも含みます。それ以外のファイルは残し、空になった場合だけその場所自体も削除します。
+- `repos` のリンク先と同じ場所、その上位、その配下を指定された場合はエラーにします。
+- 未コミットの変更、未pushのコミット、stash、途中のGit操作、別のworktreeがある場合は、内容を表示してエラーにし、何も削除しません。未pushの判定は手元の追跡ブランチで行い、外部通信は行いません。
+- `build`・`start` の実行中や、端末がない場合もエラーにします。
+- 未コミットなどの確認は `scripts/repository-checks.sh` にあり、クローン先の切り替えでも使います。
 
 ## ビルド仕様（現行実装）
 

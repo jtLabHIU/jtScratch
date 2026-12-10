@@ -4,7 +4,9 @@ etrobo environment addon for jtScratch and jtS3H.
 ## Install repositories
 
 Run `jtScratch install [<absolute path to jtScratchRepos>]`. If the path is
-omitted, repositories are stored in `$ETROBO_USERPROFILE/jtScratchRepos`. The
+omitted, the location that `repos` already points to is used, or
+`$ETROBO_USERPROFILE/jtScratchRepos` when there is no link yet. To use a
+different location later, see [Switch the repository location](#switch-the-repository-location). The
 addon exposes that directory at `repos` through a symbolic link, so the
 filesystem containing the addon must support symbolic links (for example,
 NTFS).
@@ -125,6 +127,52 @@ merges, or rebases. A repository that is not on a branch or has no upstream is
 reported as an error, the remaining repositories are still processed, and the
 command exits with status 1 if any repository failed. Both commands access the
 network, and `push` publishes commits to the remote.
+
+## Switch the repository location
+
+```sh
+jtScratch repos switch </absolute/path/to/jtScratchRepos>
+```
+
+This is the same as `jtScratch install <path>` with a path other than the
+current one. It does not move anything: it prepares the new location (cloning
+missing repositories and updating existing ones with `git pull --ff-only` on
+their current branch, which an ordinary `jtScratch install` does not do), installs the
+dependencies there, and finally switches the `repos` link. If anything fails
+before that, the old location stays in use and the same command resumes.
+
+- It stops without changes when a repository in the old location has
+  uncommitted changes, unpushed commits, stashes, or an unfinished Git
+  operation, or while a `build` or `start` is running. Commit and push first.
+- It asks for confirmation, so it needs a terminal; `--no-clone` cannot switch.
+- On Windows the new location must be on a Windows drive. The Windows npm
+  global link to the old GUI is removed, and the next `build desktop` registers
+  the new one.
+- After switching, it activates the new location and leaves you in the activated
+  shell; on Windows this rebuilds Desktop. If the activation fails, the switch
+  remains in effect; run `jtScratch activate` to retry. Reopen the VS Code
+  window afterwards.
+- The old location is not deleted, and build outputs are not copied. Run `jtScratch build dist` if you need the distribution,
+  and delete the old location with `jtScratch repos delete` after checking the
+  new one.
+
+## Delete an old repository location
+
+```sh
+jtScratch repos delete </absolute/path/to/jtScratchRepos>
+```
+
+After confirmation, this permanently deletes `scratch-editor`,
+`scratch-desktop`, and `s3h` in that location, including build outputs and
+files ignored by Git. Other files there are kept, and the directory itself is
+removed only when it becomes empty. The command stops without deleting
+anything when:
+
+- the `repos` link points to that location (or to a directory inside or above it);
+- a repository has uncommitted changes, unpushed commits, stashes, an
+  unfinished Git operation, or other worktrees (pushed commits are judged from
+  the last fetch; the command does not access the network);
+- a `build` or `start` is running, or there is no terminal to ask in.
 
 ## Development and builds
 

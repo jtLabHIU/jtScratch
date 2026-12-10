@@ -906,6 +906,361 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertIn("may be for Linux", result.stderr)
         self.assertIn(str(self.desktop.parent / "s3h"), result.stderr)
 
+    def test_install_switches_repository_location(self):
+        # Clone from local bare repositories instead of GitHub.
+        remotes = self.root / "remotes"
+        self.environment.update(
+            GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.invalid",
+            GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="test@example.invalid",
+            GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+            GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{remotes}/.insteadOf",
+            GIT_CONFIG_VALUE_0="https://github.com/jtLabHIU/",
+        )
+
+        def git(*arguments, cwd=None):
+            subprocess.run(
+                ["git", *arguments], cwd=cwd, env=self.environment, check=True, capture_output=True,
+            )
+
+        old = self.root / "old repos"
+        new = self.root / "new repos"
+        for name, files in (
+            ("scratch-editor", {".nvmrc": "20\n", "packages/scratch-vm/package.json": "{}",
+                                "packages/scratch-gui/package.json": "{}"}),
+            ("scratch-desktop", {"package.json": "{}"}),
+            ("s3h", {"scripts/install-external-apps.sh": "exit 0\n",
+                     "node_modules/electron/dist/electron.exe": "x"}),
+        ):
+            seed = self.root / "seed" / name
+            for path, content in files.items():
+                (seed / path).parent.mkdir(parents=True, exist_ok=True)
+                (seed / path).write_text(content)
+            git("init", "-q", "-b", "main", cwd=seed)
+            git("add", "-A", cwd=seed)
+            git("commit", "-q", "-m", "initial", cwd=seed)
+            git("clone", "-q", "--bare", str(seed), str(remotes / f"{name}.git"))
+            git("clone", "-q", f"https://github.com/jtLabHIU/{name}.git", str(old / name))
+        link = self.addon / "repos"
+        link.unlink()
+        link.symlink_to(old, target_is_directory=True)
+        nvm = self.root / "nvm"
+        nvm.mkdir()
+        (nvm / "nvm.sh").write_text("nvm() { return 0; }\n")
+        self.environment.update(NVM_DIR=str(nvm), ETROBO_USERPROFILE=str(self.root / "default"))
+        self.mock("sudo", "exit 0")
+        self.mock("dpkg", "echo i386")
+        self.mock("pwsh", "exit 0")
+        for name in ("install", "repos", "repository-checks.sh"):
+            shutil.copy2(ROOT / "scripts" / name, self.scripts / name)
+        # Record how the activation is started and whether it inherited the operation locks.
+        activate = self.scripts / "activate"
+        activate.write_text(
+            '#!/usr/bin/env bash\n'
+            'echo "activate $ETROBO_ADDON_JTSCRATCH_INSTALLED $(readlink -f "$ETROBO_ADDON/jtScratch/repos")" >> "$CALLS"\n'
+            'ls -l /proc/$$/fd | grep -o "operation-.*lock" >> "$CALLS"\n'
+            'exit 0\n'
+        )
+        activate.chmod(0o755)
+
+        def switch(answer, target=new):
+            master, slave = pty.openpty()
+            try:
+                process = subprocess.Popen(
+                    ["bash", str(self.scripts / "repos"), "switch", str(target)],
+                    env=self.environment, stdin=slave,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                os.write(master, answer)
+                stdout, stderr = process.communicate(timeout=60)
+            finally:
+                os.close(slave)
+                os.close(master)
+            return process.returncode, stdout, stderr
+
+        def refused(message, answer=b"y\n", target=new):
+            status, _, stderr = switch(answer, target)
+            self.assertNotEqual(status, 0)
+            self.assertIn(message, stderr)
+            self.assertEqual(link.resolve(), old)
+            return stderr
+
+        # Arguments that are not one absolute path are rejected.
+        for arguments in ((), ("relative",), ("--no-clone",), (str(new), "extra")):
+            result = self.run_command("repos", "switch", *arguments)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Specify the absolute path", result.stderr)
+
+        # Work that would be left behind stops the switch before asking.
+        dirty = old / "s3h/untracked.txt"
+        dirty.write_text("x")
+        self.assertIn("untracked.txt", refused("Uncommitted changes"))
+        git("add", "-A", cwd=old / "s3h")
+        git("stash", cwd=old / "s3h")
+        refused("Stashes in")
+        git("stash", "drop", cwd=old / "s3h")
+        git("checkout", "-q", "-b", "topic", cwd=old / "s3h")
+        git("commit", "-q", "--allow-empty", "-m", "local work", cwd=old / "s3h")
+        git("checkout", "-q", "main", cwd=old / "s3h")
+        self.assertIn("local work", refused("Unpushed commits"))
+        git("branch", "-D", "topic", cwd=old / "s3h")
+        (old / "s3h/.git/MERGE_HEAD").touch()
+        refused("Unfinished Git operation")
+        (old / "s3h/.git/MERGE_HEAD").unlink()
+
+        # Unusable locations, running commands, and missing consent stop it as well.
+        refused("inside the current one", target=old / "nested")
+        windows_repo = self.environment["WINDOWS_REPO"]
+        self.environment["WINDOWS_REPO"] = r"\\wsl.localhost\Ubuntu\repository"
+        refused("mounted Windows drive")
+        self.environment["WINDOWS_REPO"] = windows_repo
+        lock = self.addon / "logs/operation-editor.lock"
+        with subprocess.Popen(["flock", str(lock), "-c", "echo locked; read line"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as holder:
+            holder.stdout.readline()
+            refused("already being built or run")
+            holder.communicate("\n")
+        refused("was not switched", answer=b"n\n")
+        result = subprocess.run(
+            ["bash", str(self.scripts / "install"), str(new)], env=self.environment,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("interactive confirmation", result.stderr)
+        self.assertEqual(link.resolve(), old)
+        self.assertFalse(new.exists())
+        self.assertFalse((self.root / "calls").exists())
+
+        # A failure while preparing keeps the old location.
+        self.environment["FAIL_ACTION"] = "desktop-install"
+        refused("it is still")
+        self.environment["FAIL_ACTION"] = "gui-unregister"
+        refused("global link to the old GUI")
+        self.environment["FAIL_ACTION"] = ""
+
+        # Dependencies copied from the old location must not lead back to it.
+        modules = new / "scratch-editor/node_modules/@scratch"
+        modules.mkdir(parents=True)
+        (modules / "scratch-vm").symlink_to(old / "scratch-editor/packages/scratch-vm")
+        refused("does not lead to the repositories in the new location")
+        (modules / "scratch-vm").unlink()
+        (modules / "scratch-vm").symlink_to(new / "scratch-editor/packages/scratch-vm")
+        desktop_gui = new / "scratch-desktop/node_modules/@scratch/scratch-gui"
+        desktop_gui.parent.mkdir(parents=True)
+        desktop_gui.symlink_to(old / "scratch-editor/packages/scratch-gui")
+        refused("does not lead to the repositories in the new location")
+        desktop_gui.unlink()
+
+        # An existing repository that cannot be fast-forwarded stops the switch.
+        seed = self.root / "seed/scratch-editor"
+        (seed / ".nvmrc").write_text("22\n")
+        git("commit", "-q", "-am", "update", cwd=seed)
+        git("push", "-q", str(remotes / "scratch-editor.git"), "main", cwd=seed)
+        git("commit", "-q", "--allow-empty", "-m", "diverged", cwd=new / "scratch-editor")
+        refused("Could not fast-forward")
+        git("reset", "-q", "--hard", "HEAD~1", cwd=new / "scratch-editor")
+
+        # Resuming updates existing repositories, switches the link last, and keeps the old location.
+        self.assertNotIn("activate ", (self.root / "calls").read_text())
+        (self.root / "calls").unlink()
+        state = self.addon / "logs/node-update.state"
+        state.write_text("old state")
+        status, stdout, stderr = switch(b"y\n")
+        self.assertEqual(status, 0, stderr)
+        self.assertIn("use the existing repository", stderr)
+        self.assertEqual((new / "scratch-editor/.nvmrc").read_text(), "22\n")
+        self.assertIn("-NodeVersion 22", (self.root / "calls").read_text())
+        self.assertIn("The old location was kept", stdout)
+        self.assertNotIn("was not switched", stderr)
+        self.assertEqual(link.resolve(), new)
+        self.assertTrue((old / "s3h/.git").is_dir())
+        self.assertIn("-Action gui-unregister -PreviousGui", (self.root / "calls").read_text())
+        self.assertEqual([path.name for path in self.addon.glob("repos*")], ["repos"])
+        # The new location is activated last, after releasing the locks.
+        self.assertFalse(state.exists())
+        self.assertEqual((self.root / "calls").read_text().splitlines()[-1], f"activate installed {new}")
+        self.assertNotIn("operation-", (self.root / "calls").read_text())
+
+        # Without a path, the current location is used instead of the default one, and it is not pulled.
+        (seed / ".nvmrc").write_text("24\n")
+        git("commit", "-q", "-am", "update again", cwd=seed)
+        git("push", "-q", str(remotes / "scratch-editor.git"), "main", cwd=seed)
+        (self.root / "calls").unlink()
+        result = self.run_command("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(link.resolve(), new)
+        self.assertFalse((self.root / "default").exists())
+        self.assertEqual((new / "scratch-editor/.nvmrc").read_text(), "22\n")
+        self.assertNotIn("gui-unregister", (self.root / "calls").read_text())
+        self.assertNotIn("activate ", (self.root / "calls").read_text())
+
+        # A missing old location does not prevent switching back.
+        shutil.rmtree(new)
+        status, _, stderr = switch(b"y\n", target=old)
+        self.assertEqual(status, 0, stderr)
+        self.assertIn("does not exist now", stderr)
+        self.assertEqual(link.resolve(), old)
+
+    def check_repos_delete(self, base):
+        # Build two locations: the one in use and an old one whose commits are all pushed.
+        self.environment.update(
+            GIT_AUTHOR_NAME="test", GIT_AUTHOR_EMAIL="test@example.invalid",
+            GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="test@example.invalid",
+            GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+        )
+
+        def git(*arguments, cwd=None):
+            subprocess.run(
+                ["git", *arguments], cwd=cwd, env=self.environment, check=True, capture_output=True,
+            )
+
+        seed = self.root / "delete seed"
+        seed.mkdir()
+        (seed / ".gitignore").write_text("node_modules\n")
+        git("init", "-q", "-b", "main", cwd=seed)
+        git("add", "-A", cwd=seed)
+        git("commit", "-q", "-m", "initial", cwd=seed)
+        current = base / "current repos"
+        old = base / "old repos"
+        for location in (current, old):
+            location.mkdir()
+            for name in ("scratch-editor", "scratch-desktop", "s3h"):
+                git("clone", "-q", str(seed), str(location / name))
+        link = self.addon / "repos"
+        link.unlink()
+        link.symlink_to(current, target_is_directory=True)
+        for name in ("repos", "repository-checks.sh"):
+            shutil.copy2(ROOT / "scripts" / name, self.scripts / name)
+
+        def delete(target=old, answer=b"y\n"):
+            master, slave = pty.openpty()
+            try:
+                process = subprocess.Popen(
+                    ["bash", str(self.scripts / "repos"), "delete", str(target)],
+                    env=self.environment, stdin=slave,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                os.write(master, answer)
+                stdout, stderr = process.communicate(timeout=60)
+            finally:
+                os.close(slave)
+                os.close(master)
+            return process.returncode, stdout, stderr
+
+        def refused(message, **arguments):
+            status, _, stderr = delete(**arguments)
+            self.assertNotEqual(status, 0)
+            self.assertIn(message, stderr)
+            for location in (current, old):
+                for name in ("scratch-editor", "scratch-desktop", "s3h"):
+                    self.assertTrue((location / name / ".git/HEAD").is_file())
+
+        for arguments in ((), ("relative",), (str(old), "extra")):
+            result = self.run_command("repos", "delete", *arguments)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Specify the absolute path", result.stderr)
+
+        # The location in use cannot be deleted under any of its names.
+        for target in (current, link, base, current / "s3h"):
+            refused("is in use", target=target)
+        alias = self.root / "alias"
+        alias.symlink_to(current, target_is_directory=True)
+        refused("is in use", target=alias)
+        refused("not found", target=base / "missing")
+        (base / "empty").mkdir()
+        refused("No jtScratch repositories", target=base / "empty")
+
+        # Work that would be lost stops the deletion of every repository.
+        (old / "s3h/untracked.txt").write_text("x")
+        refused("untracked.txt")
+        git("add", "-A", cwd=old / "s3h")
+        git("stash", cwd=old / "s3h")
+        refused("Stashes in")
+        git("stash", "drop", cwd=old / "s3h")
+        git("commit", "-q", "--allow-empty", "-m", "local work", cwd=old / "s3h")
+        refused("local work")
+        git("reset", "-q", "--hard", "HEAD~1", cwd=old / "s3h")
+        git("worktree", "add", "-q", str(self.root / "worktree"), "-b", "topic", cwd=old / "s3h")
+        refused("Other worktrees")
+        git("worktree", "remove", str(self.root / "worktree"), cwd=old / "s3h")
+
+        # Missing consent and running commands stop it as well.
+        refused("Nothing was deleted", answer=b"n\n")
+        result = subprocess.run(
+            ["bash", str(self.scripts / "repos"), "delete", str(old)], env=self.environment,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("interactive confirmation", result.stderr)
+        lock = self.addon / "logs/operation-editor.lock"
+        with subprocess.Popen(["flock", str(lock), "-c", "echo locked; read line"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as holder:
+            holder.stdout.readline()
+            refused("already being built or run")
+            holder.communicate("\n")
+
+        return current, old, delete
+
+    def test_repos_delete_removes_only_an_unused_location(self):
+        current, old, delete = self.check_repos_delete(self.root)
+        modules = old / "scratch-desktop/node_modules"
+        modules.mkdir()
+        (modules / "link").symlink_to(current / "scratch-editor", target_is_directory=True)
+        (old / "notes.txt").write_text("keep")
+        status, stdout, stderr = delete()
+        self.assertEqual(status, 0, stderr)
+        self.assertIn("Other files were kept", stdout)
+        self.assertEqual([path.name for path in old.iterdir()], ["notes.txt"])
+        self.assertTrue((current / "scratch-editor/.gitignore").is_file())
+
+        # A location with nothing else in it is removed as a whole.
+        (old / "notes.txt").unlink()
+        subprocess.run(["git", "clone", "-q", str(self.root / "delete seed"), str(old / "s3h")],
+                       env=self.environment, check=True)
+        status, _, stderr = delete()
+        self.assertEqual(status, 0, stderr)
+        self.assertFalse(old.exists())
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_repos_delete_does_not_follow_windows_junctions(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:TEMP)"], text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch delete ", dir=temporary_parent) as temporary:
+            base = Path(temporary)
+            current, old, delete = self.check_repos_delete(base)
+            # Windows treats paths that differ only in letter case as the same directory.
+            status, _, stderr = delete(target=base / "CURRENT REPOS")
+            self.assertNotEqual(status, 0)
+            self.assertIn("is in use", stderr)
+
+            # npm links packages with junctions; one leads outside and one is broken.
+            (old / "scratch-desktop/node_modules").mkdir()
+            (base / "gone").mkdir()
+            environment = os.environ.copy()
+            environment["JTS_TEST_ROOT"] = subprocess.check_output(["wslpath", "-w", str(base)], text=True).strip()
+            environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_ROOT"]))
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-Command", (
+                    "$ErrorActionPreference = 'Stop'; $root = $env:JTS_TEST_ROOT; "
+                    "$modules = Join-Path $root 'old repos\\scratch-desktop\\node_modules'; "
+                    "[void](New-Item -ItemType Junction -Path (Join-Path $modules 'link') "
+                    "-Target (Join-Path $root 'current repos\\scratch-editor')); "
+                    "[void](New-Item -ItemType Junction -Path (Join-Path $modules 'broken') "
+                    "-Target (Join-Path $root 'gone')); "
+                    "Remove-Item -LiteralPath (Join-Path $root 'gone')"
+                )],
+                env=environment, check=True, capture_output=True,
+            )
+            status, _, stderr = delete()
+            self.assertEqual(status, 0, stderr)
+            self.assertFalse(old.exists())
+            self.assertTrue((current / "scratch-editor/.gitignore").is_file())
+            self.assertTrue((current / "scratch-editor/.git/HEAD").is_file())
+
     def test_install_restores_package_file_modes_changed_by_npm(self):
         git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
         for name in ("scratch-editor", "scratch-desktop", "s3h"):
@@ -1163,6 +1518,81 @@ class WindowsCommandsTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("already exists and does not point to", result.stderr)
             self.assertNotIn("unexpected link", result.stdout)
+
+    @unittest.skipUnless(
+        shutil.which("powershell.exe") and shutil.which("wslpath"),
+        "Windows PowerShell and wslpath are required",
+    )
+    def test_windows_gui_unregister_removes_only_the_previous_link(self):
+        windows_temp = subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-Command", "[Console]::Write($env:TEMP)"], text=True,
+        )
+        temporary_parent = subprocess.check_output(["wslpath", "-u", windows_temp], text=True).strip()
+        with tempfile.TemporaryDirectory(prefix="jtScratch unlink ", dir=temporary_parent) as temporary:
+            root = Path(temporary)
+            shutil.copyfile(ROOT / "scripts/windows-npm.ps1", root / "windows-npm.ps1")
+            # Point NVM_SYMLINK at the test root so the mock npm is preferred over real copies.
+            (root / "windows-environment.ps1").write_text(
+                "function Update-EnvironmentFromRegistry { $env:NVM_SYMLINK = $env:JTS_TEST_ROOT }\n"
+            )
+            for name in ("old", "new", "other"):
+                (root / name / "packages/scratch-gui").mkdir(parents=True)
+                (root / name / "packages/scratch-gui/keep.txt").write_text("keep")
+            (root / "global/@scratch").mkdir(parents=True)
+            (root / "npm.cmd").write_bytes(
+                b'@echo off\r\nif "%1"=="root" (echo %JTS_TEST_ROOT%\\global& exit /b 0)\r\nexit /b 1\r\n'
+            )
+            environment = os.environ.copy()
+            environment["JTS_TEST_ROOT"] = subprocess.check_output(
+                ["wslpath", "-w", str(root)], text=True,
+            ).strip()
+            environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_ROOT"]))
+            global_gui = root / "global/@scratch/scratch-gui"
+
+            def unregister(target=None, remove_target=None):
+                command = "$root = $env:JTS_TEST_ROOT; "
+                if target:
+                    command += (
+                        "[void](New-Item -ItemType Junction -Path (Join-Path $root 'global\\@scratch\\scratch-gui') "
+                        f"-Target (Join-Path $root '{target}\\packages\\scratch-gui')); "
+                    )
+                if remove_target:
+                    command += f"Remove-Item -Recurse -LiteralPath (Join-Path $root '{remove_target}'); "
+                command += (
+                    "& (Join-Path $root 'windows-npm.ps1') -Directory (Join-Path $root 'new') "
+                    "-Action gui-unregister -PreviousGui (Join-Path $root 'old\\packages\\scratch-gui'); "
+                    "exit $LASTEXITCODE"
+                )
+                return subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+                    env=environment, capture_output=True, text=True, errors="replace",
+                )
+
+            # Nothing is registered.
+            result = unregister()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            # The previous link is removed without touching the files behind it.
+            result = unregister("old")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(os.path.lexists(global_gui))
+            self.assertTrue((root / "old/packages/scratch-gui/keep.txt").is_file())
+
+            # A link to the new GUI is kept, and a link to any other GUI is an error.
+            result = unregister("new")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(os.path.lexists(global_gui))
+            os.unlink(global_gui)
+            result = unregister("other")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("does not point to", result.stderr)
+            self.assertTrue(os.path.lexists(global_gui))
+            os.unlink(global_gui)
+
+            # The previous location may already be gone.
+            result = unregister("old", remove_target="old")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(os.path.lexists(global_gui))
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

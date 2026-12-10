@@ -556,6 +556,19 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(calls.read_text().splitlines(), ["shell activated"])
 
+            # The installer's own activation after a switch rebuilds without installing again.
+            calls.write_text("")
+            (addon / "logs/node-update.state").unlink()
+            environment["ETROBO_ADDON_JTSCRATCH_INSTALLED"] = "installed"
+            result = activate()
+            environment.pop("ETROBO_ADDON_JTSCRATCH_INSTALLED")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                calls.read_text().splitlines(),
+                ["rebuild-dependencies scratch-editor", "rebuild-dependencies scratch-desktop",
+                 "build desktop --refresh", "shell activated"],
+            )
+
             calls.write_text("")
             nvmrc.write_text("24.23.0\n")
             environment["INSTALL_STATUS"] = "10"

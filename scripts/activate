@@ -31,6 +31,11 @@ if [ "$ETROBO_ADDON_ACTIVATION_SOURCE" == "addonman" ] || [ "$ETROBO_ADDON_ACTIV
 fi
 unset ETROBO_ADDON_ACTIVATION_SOURCE
 unset install_completed incomplete_activation node_update_required update_lock_held
+# Do not install again when the installer itself starts the activation.
+if [ -n "$ETROBO_ADDON_JTSCRATCH_INSTALLED" ]; then
+    install_completed="completed"
+fi
+unset ETROBO_ADDON_JTSCRATCH_INSTALLED
 
 unlock_node_update() {
     if [ -n "$update_lock_held" ]; then

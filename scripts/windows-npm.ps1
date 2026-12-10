@@ -5,7 +5,7 @@ param (
     [Parameter(Mandatory = $true)]
     [ValidateSet('install', 'install-without-optional', 'desktop-install', 'install-electron', 'rebuild-dependencies', 'clean', 'fetch', 'compile', 'package', 'package-dir',
         'start', 'workspace-start', 's3h-start', 'workspace-build', 'gui-clean', 'gui-dist',
-        'gui-register', 'gui-link', 'build-info')]
+        'gui-register', 'gui-unregister', 'gui-link', 'build-info')]
     [string]$Action,
     [ValidateSet('@scratch/task-herder', '@scratch/scratch-storage', '@scratch/scratch-svg-renderer',
         '@scratch/scratch-paint', '@scratch/scratch-render', '@scratch/scratch-vm', '@scratch/scratch-gui')]
@@ -13,7 +13,8 @@ param (
     [ValidatePattern('^jtScratch-start-[a-zA-Z0-9]+$')]
     [string]$StartToken,
     [ValidateRange(1, 65535)]
-    [int]$Port = 8601
+    [int]$Port = 8601,
+    [string]$PreviousGui
 )
 
 $ErrorActionPreference = 'Stop'
@@ -173,7 +174,33 @@ try {
                 }
             }
         }
-        if ($Action -eq 'install-electron') {
+        # Remove only a global link to the GUI of the previous repository location.
+        # The previous location may no longer exist, so compare the recorded link targets.
+        if ($Action -eq 'gui-unregister') {
+            if (-not $PreviousGui) { throw 'A previous GUI path is required for gui-unregister.' }
+            $globalRoot = & $npm 'root' '-g'
+            if ($LASTEXITCODE -ne 0 -or -not $globalRoot) {
+                throw 'Could not locate the Windows npm global package directory.'
+            }
+            $globalGui = Join-Path $globalRoot '@scratch\scratch-gui'
+            $existing = Get-Item -LiteralPath $globalGui -Force -ErrorAction SilentlyContinue
+            if ($null -ne $existing) {
+                $target = $null
+                if ($existing.LinkType -and $existing.Target) {
+                    $target = ([string]@($existing.Target)[0]).TrimEnd('\')
+                }
+                if ($target -eq $PreviousGui.TrimEnd('\')) {
+                    # Delete the link itself, never the files behind it.
+                    $existing.Delete()
+                    Write-Host "Removed the global link to the previous GUI: $PreviousGui"
+                }
+                elseif ($target -ne (Join-Path $Directory 'packages\scratch-gui')) {
+                    throw "Global npm package $globalGui already exists and does not point to $PreviousGui. Remove it and retry."
+                }
+            }
+            $status = 0
+        }
+        elseif ($Action -eq 'install-electron') {
             $node = Find-WindowsNodeCommand 'node.exe'
             if ($null -eq $node) {
                 throw 'Windows Node.js is not available. Run jtScratch install first.'
@@ -207,7 +234,7 @@ try {
         else {
             & $npm @npmArgs
         }
-        if ($Action -ne 's3h-start' -and $Action -ne 'install-electron') { $status = $LASTEXITCODE }
+        if ($Action -ne 's3h-start' -and $Action -ne 'install-electron' -and $Action -ne 'gui-unregister') { $status = $LASTEXITCODE }
     }
     finally {
         Pop-Location

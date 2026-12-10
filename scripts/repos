@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# etrobo environment addon subcommand: update the jtScratch addon and its repositories with fast-forward only
+# etrobo environment addon subcommand: update the jtScratch addon and its repositories with fast-forward only, or switch or delete their location
 addon_name="jtScratch"
 # Copyright (c) 2026 jtLab, Hokkaido Information University
 # Contextualized by TANAHASHI, Jiro(aka jtFuruhata) <jt@do-johodai.ac.jp>
@@ -9,7 +9,8 @@ addon_name="jtScratch"
 # Resolve the addon directory and script revision used by --version.
 addon_dir="$ETROBO_ADDON/$addon_name"
 ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/repos 2>/dev/null)"
-usage="usage: jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]"
+usage="usage: jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]
+       jtScratch repos switch|delete </absolute/path/to/jtScratchRepos>"
 
 # Show usage or version.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
@@ -22,9 +23,149 @@ fi
 
 # Select the action.
 action="$1"
+
+# Switch the repository location; the installer asks for confirmation and does the work.
+if [ "$action" == "switch" ]; then
+    if [ "$#" != "2" ] || [ "${2#/}" == "$2" ]; then
+        echo "Error: Specify the absolute path of the repository location. $usage" >&2
+        exit 1
+    fi
+    exec "$addon_dir/scripts/install" "$2"
+fi
+
+# Check whether a path is the given directory or is inside it.
+# Compare actual directories, because Windows paths can differ only in letter case.
+is_same_or_inside() {
+    local path="$1"
+    local directory="$2"
+    while :; do
+        if [ "$path" == "$directory" ] || [ "$path" -ef "$directory" ]; then
+            return 0
+        fi
+        if [ "$path" == "/" ]; then
+            return 1
+        fi
+        path="$(dirname -- "$path")"
+    done
+}
+
+# Delete the repositories in a location that is not in use.
+delete_location() {
+    local location current name repository worktrees blocked answer
+    local repositories=()
+
+    location="$(realpath -e -- "$1")"
+    if [ "$?" != "0" ] || [ ! -d "$location" ]; then
+        echo "Error: Repository location not found: $1" >&2
+        return 1
+    fi
+
+    # Keep builds, starts, and switches from using the repositories during deletion.
+    for name in operation-locks.sh repository-checks.sh; do
+        if [ ! -f "$addon_dir/scripts/$name" ]; then
+            echo "Error: Helper not found: $addon_dir/scripts/$name" >&2
+            return 1
+        fi
+        . "$addon_dir/scripts/$name"
+    done
+    for name in editor desktop s3h; do
+        lock_target "$name" || return 1
+    done
+
+    # Never delete the location in use, or one that contains or is inside it.
+    current="$(realpath -m -- "$addon_dir/repos")"
+    if [ "$?" != "0" ] || [ -z "$current" ]; then
+        echo "Error: Could not resolve repository link: $addon_dir/repos" >&2
+        return 1
+    fi
+    if is_same_or_inside "$current" "$location" || is_same_or_inside "$location" "$current"; then
+        echo "Error: $location is in use: $addon_dir/repos points to $current. Switch to another location first." >&2
+        return 1
+    fi
+
+    # Find the repositories and stop if deleting them would lose work.
+    unset blocked
+    for name in scratch-editor scratch-desktop s3h; do
+        repository="$location/$name"
+        if [ ! -e "$repository" ] && [ ! -L "$repository" ]; then
+            continue
+        fi
+        if [ -L "$repository" ] || [ ! -d "$repository/.git" ] || [ -L "$repository/.git" ]; then
+            echo "Error: $repository is not a standalone Git repository." >&2
+            blocked="blocked"
+            continue
+        fi
+        repositories+=("$repository")
+        if ! report_unsaved_work "$repository"; then
+            blocked="blocked"
+        fi
+        if ! worktrees="$(git -C "$repository" worktree list --porcelain)"; then
+            echo "Error: Could not list the worktrees of $repository." >&2
+            blocked="blocked"
+        elif [ "$(printf '%s\n' "$worktrees" | grep -c '^worktree ')" != "1" ]; then
+            echo "Other worktrees depend on $repository:" >&2
+            printf '%s\n' "$worktrees" | grep '^worktree ' | sed 's/^/  /' >&2
+            blocked="blocked"
+        fi
+    done
+    if [ -n "$blocked" ]; then
+        echo "Error: Nothing was deleted. Resolve the problems above, and try again." >&2
+        return 1
+    fi
+    if [ "${#repositories[@]}" == "0" ]; then
+        echo "Error: No jtScratch repositories found in $location. Nothing was deleted." >&2
+        return 1
+    fi
+
+    # Show what will be deleted and ask for confirmation.
+    if [ ! -t 0 ]; then
+        echo "Error: Deleting $location requires an interactive confirmation." >&2
+        return 1
+    fi
+    {
+        echo "These repositories will be permanently deleted, including build outputs and files ignored by Git:"
+        printf '  %s\n' "${repositories[@]}"
+        echo "Anything else in $location will be kept."
+        printf 'Delete them? [y/N] '
+    } >&2
+    if ! read -r answer || { [ "$answer" != "y" ] && [ "$answer" != "Y" ] &&
+                            [ "$answer" != "yes" ] && [ "$answer" != "YES" ]; }; then
+        echo "Error: Nothing was deleted." >&2
+        return 1
+    fi
+
+    # Delete the repositories; links inside them, such as npm's, are removed without following them.
+    for repository in "${repositories[@]}"; do
+        echo "Deleting $repository (this may take several minutes) ..."
+        if ! rm -rf --one-file-system -- "$repository"; then
+            echo "Error: Could not delete all of $repository. Close programs that use it, and delete the rest manually." >&2
+            return 1
+        fi
+    done
+
+    # Remove the location itself only when nothing else is left in it.
+    if [ -n "$(find "$location" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        echo "Deleted the repositories. Other files were kept in: $location"
+    elif ! rmdir -- "$location"; then
+        echo "Error: The repositories were deleted, but the empty directory could not be removed: $location" >&2
+        return 1
+    else
+        echo "Deleted: $location"
+    fi
+}
+
+if [ "$action" == "delete" ]; then
+    if [ "$#" != "2" ] || [ "${2#/}" == "$2" ]; then
+        echo "Error: Specify the absolute path of the repository location. $usage" >&2
+        exit 1
+    fi
+    delete_location "$2"
+    exit "$?"
+fi
+
 if [ "$action" != "pull" ] && [ "$action" != "push" ]; then
     if [ -z "$action" ]; then
-        echo "Error: Specify pull or push. $usage" >&2
+        echo "Error: Specify pull, push, switch, or delete. $usage" >&2
     else
         echo "Error: Invalid repos action: $action. $usage" >&2
     fi

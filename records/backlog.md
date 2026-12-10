@@ -14,6 +14,9 @@
 - **Node.js更新時のDesktopのGUIリンクの確認**：nvm-windowsのグローバルリンクはNode.jsのバージョンごとにあるため、
   Node.jsの更新時の有効化では、installがscratch-desktopに `npm link` ではなく `npm install` を使い、その後の
   `build desktop --refresh` でリンクし直されるはずです。次に `.nvmrc` のNode.jsを更新したときに確認します。
+- **`jtScratch repos switch` の実環境での確認**：実際に別の場所（別ドライブを含む）へ切り替え、次の有効化での
+  `build desktop --refresh` とDesktopの起動まで通ることを確認します。
+  その後、`jtScratch repos delete` で旧クローン先を削除できることも確認します。
 - **開発サーバーで作るページの絞り込み（候補）**：`start editor` の開発サーバーは `gui` のほかに `player`・`blocksonly` など
   複数のページをコンパイルしています。jtScratchの開発で使うのは `gui` だけなので、環境変数などで絞れるようにすれば、
   メモリと時間を減らせる見込みです。8GBのマシンではヒープ上限の引き上げ（4096MB）で再コンパイルできるようになりましたが、

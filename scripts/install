@@ -35,7 +35,8 @@ fi
 repos_link="$addon_dir/repos"
 if [ "$#" -gt 0 ]; then
     jt_scratch_repos="$1"
-elif [ -n "$no_clone" ] && [ -L "$repos_link" ]; then
+elif [ -L "$repos_link" ]; then
+    # Without a path, keep using the current location instead of the default one.
     jt_scratch_repos="$(realpath -m -- "$repos_link")"
     if [ "$?" != "0" ]; then
         echo "Error: Could not resolve repository link: $repos_link" >&2
@@ -62,19 +63,108 @@ if [ -e "$jt_scratch_repos" ] && [ ! -d "$jt_scratch_repos" ]; then
     echo "Error: jtScratchRepos is not a directory: $jt_scratch_repos" >&2
     exit 1
 fi
+unset switch_from
 if [ -L "$repos_link" ]; then
     existing_repos="$(realpath -m -- "$repos_link")"
     if [ "$?" != "0" ]; then
         echo "Error: Could not resolve repository link: $repos_link" >&2
         exit 1
     fi
-    if [ "$existing_repos" != "$jt_scratch_repos" ]; then
-        echo "Error: $repos_link already points to a different directory." >&2
-        exit 1
+    if [ "$existing_repos" -ef "$jt_scratch_repos" ]; then
+        # Treat another spelling of the same directory (e.g. letter case on Windows) as the current one.
+        jt_scratch_repos="$existing_repos"
+    elif [ "$existing_repos" != "$jt_scratch_repos" ]; then
+        if [ -n "$no_clone" ]; then
+            echo "Error: $repos_link already points to a different directory." >&2
+            exit 1
+        fi
+        switch_from="$existing_repos"
     fi
 elif [ -e "$repos_link" ]; then
     echo "Error: $repos_link already exists and is not a symbolic link. Move it before installing." >&2
     exit 1
+fi
+
+# Switching to another location: check the old one and ask before changing anything.
+if [ -n "$switch_from" ]; then
+    # The old location must not contain the new one, because the user may delete it later.
+    if [ "${jt_scratch_repos#"${switch_from%/}/"}" != "$jt_scratch_repos" ]; then
+        echo "Error: The new location is inside the current one: $jt_scratch_repos" >&2
+        exit 1
+    fi
+    # Windows npm can only use a Windows drive; check this before cloning.
+    if [ "$ETROBO_OS" == "win" ]; then
+        new_repos_windows="$(wslpath -w "$jt_scratch_repos")"
+        if [ "$?" != "0" ] || [[ ! "$new_repos_windows" =~ ^[A-Za-z]:\\ ]]; then
+            echo "Error: The new location must be on a mounted Windows drive: $jt_scratch_repos" >&2
+            exit 1
+        fi
+    fi
+
+    # Refuse to switch while a build or start uses the repositories.
+    if [ ! -f "$addon_dir/scripts/operation-locks.sh" ]; then
+        echo "Error: Operation lock helper not found: $addon_dir/scripts/operation-locks.sh" >&2
+        exit 1
+    fi
+    . "$addon_dir/scripts/operation-locks.sh"
+    for target in editor desktop s3h; do
+        lock_target "$target" || exit 1
+    done
+
+    if [ ! -f "$addon_dir/scripts/repository-checks.sh" ]; then
+        echo "Error: Repository check helper not found: $addon_dir/scripts/repository-checks.sh" >&2
+        exit 1
+    fi
+    . "$addon_dir/scripts/repository-checks.sh"
+
+    # Stop if anything that cannot be cloned again would be left behind.
+    unset leftover
+    for name in scratch-editor scratch-desktop s3h; do
+        if [ ! -e "$switch_from/$name" ]; then
+            continue
+        fi
+        if [ ! -e "$switch_from/$name/.git" ]; then
+            echo "Error: $switch_from/$name is not a Git repository." >&2
+            leftover="leftover"
+        elif ! report_unsaved_work "$switch_from/$name"; then
+            leftover="leftover"
+        fi
+    done
+    if [ -n "$leftover" ]; then
+        echo "Error: Work in the current location would be left behind. Commit and push it (or discard it), and try again." >&2
+        exit 1
+    fi
+
+    # Show what will happen and ask for confirmation.
+    if [ ! -t 0 ]; then
+        echo "Error: $repos_link already points to a different directory: $switch_from" >&2
+        echo "Switching to $jt_scratch_repos requires an interactive confirmation." >&2
+        exit 1
+    fi
+    {
+        echo "The jtScratch repositories are currently in: $switch_from"
+        if [ ! -d "$switch_from" ]; then
+            echo "  This directory does not exist now, so it could not be checked for unsaved work."
+        fi
+        echo "They will be switched to: $jt_scratch_repos"
+        for name in scratch-editor scratch-desktop s3h; do
+            if [ -e "$jt_scratch_repos/$name" ]; then
+                echo "  $name: use the existing repository and update it (git pull --ff-only)"
+            else
+                echo "  $name: clone"
+            fi
+        done
+        echo "Dependencies will be installed there. The current location will not be deleted, and its build outputs will not be copied."
+        printf 'Prepare the new location and switch to it? [y/N] '
+    } >&2
+    if ! read -r answer || { [ "$answer" != "y" ] && [ "$answer" != "Y" ] &&
+                            [ "$answer" != "yes" ] && [ "$answer" != "YES" ]; }; then
+        echo "Error: The repository location was not switched." >&2
+        exit 1
+    fi
+
+    # If preparing the new location fails, explain that the old one is still in use.
+    trap 'echo "The repository location was not switched; it is still $switch_from. Run the same command again to resume." >&2' EXIT
 fi
 
 # Wine needs its 32-bit runtime to run Windows installer tools during cross-builds.
@@ -225,7 +315,9 @@ fi
 
 # create symbolic link for repos
 echo "Note: the filesystem containing $repos_link must support symbolic links (e.g. NTFS)."
-if [ -L "$repos_link" ]; then
+if [ -n "$switch_from" ]; then
+    echo "The repository link will be switched after the new location is prepared."
+elif [ -L "$repos_link" ]; then
     echo "Using existing repository link: $repos_link"
 elif [ -e "$repos_link" ]; then
     echo "Error: $repos_link already exists and is not a symbolic link. Move it before installing." >&2
@@ -358,6 +450,15 @@ install_repository() {
             exit 1
         fi
         echo "Using existing repository: $repo_dir" | tee -a "$log_file"
+        # A location being switched to may be outdated, so update it before installing its dependencies.
+        if [ -n "$switch_from" ]; then
+            echo "Updating $name with git pull --ff-only ..." | tee -a "$log_file"
+            git -C "$repo_dir" pull --ff-only 2>&1 | tee -a "$log_file"
+            if [ "$?" != "0" ]; then
+                echo "Error: Could not fast-forward $repo_dir. Resolve local changes or divergent commits manually. See $log_file" >&2
+                exit 1
+            fi
+        fi
     elif [ -n "$no_clone" ]; then
         echo "Skipping missing repository: $repo_dir" | tee -a "$log_file"
         incomplete="incomplete"
@@ -590,6 +691,62 @@ if [ -n "$incomplete" ]; then
     exit 10
 fi
 
+# Finish switching only after everything in the new location is ready.
+if [ -n "$switch_from" ]; then
+    # A copied node_modules may still link to the old repositories, so check where its links lead.
+    unset wrong_link
+    for workspace_dir in "$jt_scratch_repos/scratch-editor/packages"/*; do
+        link="$jt_scratch_repos/scratch-editor/node_modules/@scratch/${workspace_dir##*/}"
+        if { [ -e "$link" ] || [ -L "$link" ]; } &&
+           [ "$(realpath -m -- "$link")" != "$(realpath -m -- "$workspace_dir")" ]; then
+            wrong_link="$link"
+            break
+        fi
+    done
+    link="$jt_scratch_repos/scratch-desktop/node_modules/@scratch/scratch-gui"
+    if [ -z "$wrong_link" ] && { [ -e "$link" ] || [ -L "$link" ]; }; then
+        link_target="$(realpath -m -- "$link")"
+        if [ "${link_target#"$jt_scratch_repos/"}" == "$link_target" ]; then
+            wrong_link="$link"
+        fi
+    fi
+    if [ -n "$wrong_link" ]; then
+        echo "Error: $wrong_link does not lead to the repositories in the new location." >&2
+        echo "Delete the node_modules directory that contains it, and run the same command again." >&2
+        exit 1
+    fi
+
+    # Remove the Windows npm global link to the old GUI; the next 'build desktop' registers the new one.
+    if [ "$ETROBO_OS" == "win" ]; then
+        old_gui_windows="$(wslpath -w "$switch_from/scratch-editor/packages/scratch-gui")"
+        if [ "$?" != "0" ] || [ -z "$old_gui_windows" ]; then
+            echo "Error: Could not convert the old GUI path to a Windows path: $switch_from" >&2
+            exit 1
+        fi
+        if ! windows_npm "$jt_scratch_repos/scratch-editor" gui-unregister "" "" "$old_gui_windows"; then
+            echo "Error: Could not remove the Windows npm global link to the old GUI." >&2
+            exit 1
+        fi
+    fi
+
+    # Make the next activation rebuild Desktop even if this location was used before.
+    if ! rm -f -- "$logs_dir/node-update.state"; then
+        echo "Error: Could not invalidate Node.js update state: $logs_dir/node-update.state" >&2
+        exit 1
+    fi
+
+    # Replace the link in one step so that it never goes missing.
+    new_link="$repos_link.new.$$"
+    if ! ln -s "$jt_scratch_repos" "$new_link" || ! mv -fT -- "$new_link" "$repos_link"; then
+        echo "Error: Could not replace the symbolic link at $repos_link." >&2
+        rm -f -- "$new_link"
+        exit 1
+    fi
+    trap - EXIT
+    echo "Switched the repository location to: $jt_scratch_repos"
+    echo "The old location was kept: $switch_from"
+fi
+
 # Avoid selecting a clone location until a no-clone setup is complete.
 if [ -n "$no_clone" ] && [ ! -L "$repos_link" ]; then
     ln -s "$jt_scratch_repos" "$repos_link"
@@ -600,3 +757,14 @@ if [ -n "$no_clone" ] && [ ! -L "$repos_link" ]; then
 fi
 
 echo "jtScratch repositories and dependencies installed successfully."
+
+# Finish a switch in a shell activated for the new location, without installing again.
+if [ -n "$switch_from" ]; then
+    echo "Activating the new location. On Windows this rebuilds Desktop, which may take a while."
+    echo "If it fails, run 'jtScratch activate' to retry. Reopen the VS Code window afterwards."
+    # Release the operation locks, which the build and the new shell must not inherit.
+    exec 7>&- 8>&- 9>&-
+    unset ETROBO_ADDON_ACTIVATION_SOURCE
+    export ETROBO_ADDON_JTSCRATCH_INSTALLED="installed"
+    exec "$addon_dir/scripts/activate"
+fi

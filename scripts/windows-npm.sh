@@ -5,6 +5,7 @@ windows_npm() {
     local action="$2"
     local workspace="$3"
     local port="${4:-8601}"
+    local previous_gui="$5"
     local helper="$addon_dir/scripts/windows-npm.ps1"
     local helper_windows repository_windows repository_real
 
@@ -37,7 +38,10 @@ windows_npm() {
     fi
 
     if [ "$action" != "start" ] && [ "$action" != "workspace-start" ] && [ "$action" != "s3h-start" ]; then
-        if [ -n "$workspace" ]; then
+        if [ -n "$previous_gui" ]; then
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
+                -Directory "$repository_windows" -Action "$action" -PreviousGui "$previous_gui"
+        elif [ -n "$workspace" ]; then
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$helper_windows" \
                 -Directory "$repository_windows" -Workspace "$workspace" -Action "$action"
         else
