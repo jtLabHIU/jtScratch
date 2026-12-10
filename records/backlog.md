@@ -15,8 +15,6 @@
 
 ## ビルド・配布・依存関係
 
-- s3hの `npm test` は未実装（個別の模擬テストはある。「テスト」）
-
 ## Bluetooth・micro:bit（s3h・jtV2micro:bit）
 
 - Bluetoothアダプターが無効な場合・ない場合の動作（「提案と検証順序」の対応結果）

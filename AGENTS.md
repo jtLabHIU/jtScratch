@@ -92,7 +92,9 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 - 依存関係はWindowsのnpmで導入されているため、VM・s3hのテストとESLintはWindows側のNode.jsで実行します。
   - VMの例（WSLから、scratch-vmのディレクトリで）:
     `cmd.exe /c "node ..\..\node_modules\tap\dist\esm\run.mjs --disable-coverage test\unit\test_extension_jtv2microbit.js test\integration\internal-extension.js"`
-  - s3hのテストは [s3hのREADME](repos/s3h/README.md) にある `node --test` のコマンドをWindows側で実行します。
+  - s3hのテストは、s3hを変更したらコミット前にWindows側で `npm test` を実行します。例（WSLから、s3hのディレクトリで）:
+    `cmd.exe /c "npm test"`
+    Pythonのテスト（[s3hのREADME](repos/s3h/README.md) を参照）は、パッケージ作成や外部アプリの処理を変えたときにWSLで実行します。
 - VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
 - `jtScratch start` をバックグラウンドで起動して止めると、Ctrl+Cの処理が走らずWindows側のプロセスが残ります。
   editorとs3hは、ユーザーのターミナルで起動してもらうのが確実です。残った場合は、コマンドラインの
