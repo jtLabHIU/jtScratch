@@ -258,3 +258,15 @@
   - ユーザーの操作（学内ネットワークのUTMの証明書）は、[README.md](../README.md) へ移しました。
   - エージェントの操作（Windows側でのテスト、コミットの手順など）は、[AGENTS.md](../AGENTS.md) の
     「エージェントが作業するときの注意」へ移しました。
+
+### 新規クローンからの再現の確認
+
+- `repos switch` で新しくクローンした場所（`F:`）で、手修正なしにインストール、editor・s3h・Desktopの起動、
+  `jtScratch build dist` が通り、配布物の `jtS3H.exe` からDesktopが起動することを確認しました。
+
+### 配布物へのビルド用一時フォルダーの混入（s3h `94c8c4f`）
+
+- **問題**：s3hの配布物の `resources/app` に、ビルド用の一時フォルダー `.jts3h-build-…`（358MB、Electronの写し）が
+  混入していました。electron-builderの `files` が、出力先の `jtS3H-win32-x64` だけを除外していたためです。
+- **対処**：s3hの `package.json` の `files` に `.jts3h-build-*` の除外を加えました。
+- **確認**：`jtScratch build s3h` が成功し、`resources/app` に一時フォルダーが入らないことを確認しました。
