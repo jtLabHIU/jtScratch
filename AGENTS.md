@@ -39,7 +39,8 @@
 Windows側での実行を優先し、Ubuntu側での実行方法や依存関係の扱いは後で検討します。
 
 - Windows側のNode.jsでの動作を基本とし、Ubuntu側での動作も将来的に可能にします。
-- Scratch Desktopとs3hは、同じバージョンのElectronを使用します。依存関係の更新時には両方の指定と動作を確認します。
+- Scratch Desktopとs3hは、同じバージョンのElectronを使用します。バージョンは大元のScratch（scratchfoundation/scratch-desktop）に合わせ、独自には更新しません。依存関係の更新時には両方の指定と動作を確認します。
+- scratch-editorとscratch-desktopにもともと存在する不具合は修正せず、大元（scratchfoundationの各リポジトリ）の更新を待ちます。
 - s3hのパッケージャーはelectron-builderを使用し、Scratch Desktopと同じバージョンを使用します。s3hはASARを使用せず、従来どおり展開されたフォルダー形式で生成します。
 - Node.js（npm）の更新時には、インストールのログで `allowScripts` の警告を確認します。npm 11.21.3では未承認のインストールスクリプトは警告を出して実行されますが、既定が厳格（エラーやスキップ）に変わった場合は、各リポジトリの `package.json` への `allowScripts` の設定やインストール手順を見直します。
 - `build` と `start` は、対象を指定しない場合はeditorを対象とします。

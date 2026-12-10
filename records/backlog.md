@@ -15,18 +15,9 @@
 
 ## ビルド・配布・依存関係
 
-- **壊れた `.sb3` をDesktopに直接渡して起動したときのエラー表示**：scratch-desktopの
-  `src/renderer/ScratchDesktopGUIHOC.jsx` が、現在のElectronにはない `remote` を使っているため、エラー表示に
-  失敗するはずです（コードからの推測で、未確認）。`jtS3H.exe` からの起動では通りません。
-- GUIの `npm link` によるローカル設定を、他の環境や配布時に再現するための依存関係・lockfile・
-  ビルド手順の設計（「scratch-editorの変更をscratch-desktopに反映する手順の分析」）
-- **Electronの更新**：Scratch Desktopとs3hの42.11.18は、42系の最終版（2026-10-21）で、以後は修正が出ていません
-  （2026-12-10時点の最新は45.7.0）。両方を同じバージョンに更新し、動作を確認します。
-- **DOMPurifyの更新（候補）**：scratch-editorの3.4.17を3.5.1以降にします。報告された問題に当たる設定は使って
-  いませんが、プロジェクト内のSVGを無害化する部品のため、予防として更新します。
 - s3hの `npm test` は未実装（個別の模擬テストはある。「テスト」）
-- 他者への再配布時の、依存物・外部アプリ（WiFiManager、ffplay）のライセンスと対応ソースの条件
-  （「提案と検証順序」の対応結果、Wi-Fiの節）
+- **s3hの履歴に残る実行ファイル**：公開中の `origin/dev_3.0` の履歴に、削除済みの `asset/ffplay.exe`（GPL v3以降）、
+  `asset/zadig-2.4.exe`、`asset/WlanScan.exe` が残っています。履歴を書き換えるか、そのまま残すかを決めます。
 
 ## Bluetooth・micro:bit（s3h・jtV2micro:bit）
 

@@ -236,8 +236,7 @@ replace the existing `jtS3H-win32-x64` output. If that package is running, they
 stop before building and leave it unchanged; close it and try again. They produce a directory, not
 an installer. s3h owns validation and assembly of its applications and their
 licenses; see the [s3h README](repos/s3h/README.md) for details. The output is
-for local use; check licenses and corresponding-source requirements before
-redistribution. If the Electron executable required by `start s3h` is missing,
+for your own use; before sharing it, see [License](#license). If the Electron executable required by `start s3h` is missing,
 run `jtScratch install` to prepare it. Desktop packaging invokes
 electron-builder's native dependency rebuild and may modify its dependencies.
 s3h uses the same electron-builder version, outputs an unpacked directory
@@ -305,3 +304,20 @@ WSL environment for a hang, which can cause the build to fail. If a build
 fails this way, run it from an etrobo shell started in shell mode, or from the
 addon terminal opened with `addonman open jtScratch terminal`, instead of
 using the VS Code integrated terminal.
+
+## License
+
+jtScratch is licensed under the MIT License; see [LICENSE](LICENSE). The
+repositories and applications it installs have their own licenses:
+
+- scratch-editor and scratch-desktop: AGPL-3.0, as modified by jtLab (see
+  `NOTICE.md` in each repository)
+- s3h: MIT License
+- WiFiManager and ffplay, downloaded for s3h: MIT License and GPL v3
+
+The built output, such as `jtS3H-win32-x64`, is meant for use on the computer
+of the person who built it. Before giving it to others, you must meet the
+licenses' requirements, such as providing the corresponding source code, and
+follow the Scratch trademark policy; the build does not prepare what is needed
+for that. Instead, we recommend that each person installs jtScratch and builds
+their own copy.
