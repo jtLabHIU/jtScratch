@@ -56,6 +56,19 @@ function Resolve-LinkTarget {
     return $resolved.ProviderPath
 }
 
+# Remove a global GUI link whose target was deleted, and report whether it was removed.
+function Remove-BrokenGuiLink {
+    param ([Parameter(Mandatory = $true)][IO.FileSystemInfo]$Link)
+    if (-not $Link.LinkType -or -not $Link.Target -or (Resolve-LinkTarget $Link.FullName)) {
+        return $false
+    }
+    # Delete the link itself; there are no files behind it.
+    $target = @($Link.Target)[0]
+    $Link.Delete()
+    Write-Host "Removed the broken global link to a missing GUI: $target"
+    return $true
+}
+
 try {
     . (Join-Path $PSScriptRoot 'windows-environment.ps1')
     Update-EnvironmentFromRegistry
@@ -166,7 +179,7 @@ try {
             }
             $globalGui = Join-Path $globalRoot '@scratch\scratch-gui'
             $existing = Get-Item -LiteralPath $globalGui -Force -ErrorAction SilentlyContinue
-            if ($null -ne $existing) {
+            if ($null -ne $existing -and -not (Remove-BrokenGuiLink $existing)) {
                 $expected = (Resolve-Path -LiteralPath (Join-Path $Directory 'packages\scratch-gui')).ProviderPath
                 if (-not $existing.LinkType -or -not $existing.Target -or
                     (Resolve-Path -LiteralPath $existing.Target[0]).ProviderPath -ne $expected) {
@@ -194,7 +207,8 @@ try {
                     $existing.Delete()
                     Write-Host "Removed the global link to the previous GUI: $PreviousGui"
                 }
-                elseif ($target -ne (Join-Path $Directory 'packages\scratch-gui')) {
+                elseif ($target -ne (Join-Path $Directory 'packages\scratch-gui') -and
+                    -not (Remove-BrokenGuiLink $existing)) {
                     throw "Global npm package $globalGui already exists and does not point to $PreviousGui. Remove it and retry."
                 }
             }

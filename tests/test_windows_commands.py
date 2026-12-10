@@ -420,6 +420,24 @@ class WindowsCommandsTests(unittest.TestCase):
         calls = (self.root / "calls").read_text()
         self.assertIn("editor-build --refresh --link", calls)
         self.assertLess(calls.index("-Action package-dir"), calls.index("s3h-build"))
+
+        # A running package stops build dist before anything is built.
+        (s3h / "jtS3H-win32-x64").mkdir()
+        (self.root / "calls").unlink()
+        result = self.run_command("build", "dist")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.root / "calls").read_text()
+        self.assertLess(calls.index("-CheckRunning"), calls.index("editor-build"))
+        self.mock("powershell.exe", 'printf "%s\\n" "$*" >> "$CALLS"; exit 1')
+        (self.root / "calls").unlink()
+        result = self.run_command("build", "dist")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nothing was built", result.stderr)
+        calls = (self.root / "calls").read_text()
+        self.assertIn("-CheckRunning", calls)
+        self.assertNotIn("editor-build", calls)
+        self.assertNotIn("s3h-build", calls)
+
         self.environment["FAIL_S3H_BUILD"] = "yes"
         result = self.run_command("build", "s3h")
         self.assertNotEqual(result.returncode, 0)
@@ -1253,6 +1271,44 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertEqual([path.name for path in old.iterdir()], ["notes.txt"])
         self.assertTrue((current / "scratch-editor/.gitignore").is_file())
 
+        # An interrupted deletion can be resumed, but links to other places still stop it.
+        def clone(name):
+            subprocess.run(["git", "clone", "-q", str(self.root / "delete seed"), str(old / name)],
+                           env=self.environment, check=True)
+
+        clone("scratch-desktop")
+        (old / "scratch-desktop/.git/HEAD").unlink()
+        (old / "scratch-editor").mkdir()
+        (old / "scratch-editor/rest.txt").write_text("rest")
+        clone("s3h")
+        (old / "s3h/untracked.txt").write_text("x")
+        status, _, stderr = delete()
+        self.assertNotEqual(status, 0)
+        self.assertIn("untracked.txt", stderr)
+        self.assertTrue((old / "scratch-editor/rest.txt").is_file())
+        shutil.rmtree(old / "s3h")
+        (old / "s3h").symlink_to(current / "s3h", target_is_directory=True)
+        status, _, stderr = delete()
+        self.assertNotEqual(status, 0)
+        self.assertIn("is a link", stderr)
+        self.assertTrue((old / "scratch-editor/rest.txt").is_file())
+        (old / "s3h").unlink()
+        (old / "s3h").mkdir()
+        (old / "s3h/.git").write_text("gitdir: elsewhere")
+        status, _, stderr = delete()
+        self.assertNotEqual(status, 0)
+        self.assertIn("linked worktree", stderr)
+        shutil.rmtree(old / "s3h")
+        # A repository in a parent directory is not mistaken for the incomplete one.
+        subprocess.run(["git", "init", "-q", str(self.root)], env=self.environment, check=True)
+        status, _, stderr = delete(answer=b"n\n")
+        self.assertNotEqual(status, 0)
+        self.assertIn("not checked for unsaved work", stderr)
+        self.assertTrue((old / "scratch-editor/rest.txt").is_file())
+        status, _, stderr = delete()
+        self.assertEqual(status, 0, stderr)
+        self.assertEqual([path.name for path in old.iterdir()], ["notes.txt"])
+
         # A location with nothing else in it is removed as a whole.
         (old / "notes.txt").unlink()
         subprocess.run(["git", "clone", "-q", str(self.root / "delete seed"), str(old / "s3h")],
@@ -1590,7 +1646,7 @@ class WindowsCommandsTests(unittest.TestCase):
             environment["WSLENV"] = ":".join(filter(None, [environment.get("WSLENV"), "JTS_TEST_ROOT"]))
             global_gui = root / "global/@scratch/scratch-gui"
 
-            def unregister(target=None, remove_target=None):
+            def unregister(target=None, remove_target=None, action="gui-unregister"):
                 command = "$root = $env:JTS_TEST_ROOT; "
                 if target:
                     command += (
@@ -1601,7 +1657,7 @@ class WindowsCommandsTests(unittest.TestCase):
                     command += f"Remove-Item -Recurse -LiteralPath (Join-Path $root '{remove_target}'); "
                 command += (
                     "& (Join-Path $root 'windows-npm.ps1') -Directory (Join-Path $root 'new') "
-                    "-Action gui-unregister -PreviousGui (Join-Path $root 'old\\packages\\scratch-gui'); "
+                    f"-Action {action} -PreviousGui (Join-Path $root 'old\\packages\\scratch-gui'); "
                     "exit $LASTEXITCODE"
                 )
                 return subprocess.run(
@@ -1634,6 +1690,19 @@ class WindowsCommandsTests(unittest.TestCase):
             result = unregister("old", remove_target="old")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse(os.path.lexists(global_gui))
+
+            # A link to a deleted location is removed, whichever location it was.
+            for action in ("gui-unregister", "gui-register"):
+                with self.subTest(action):
+                    (root / "other/packages/scratch-gui").mkdir(parents=True, exist_ok=True)
+                    result = unregister("other", remove_target="other", action=action)
+                    self.assertIn("Removed the broken global link", result.stdout)
+                    self.assertIn("other\\packages\\scratch-gui", result.stdout)
+                    self.assertFalse(os.path.lexists(global_gui))
+                    # The mock npm fails every command that would create a link.
+                    self.assertEqual(result.returncode, 1 if action == "gui-register" else 0,
+                                     result.stdout + result.stderr)
+                    self.assertNotIn("does not point to", result.stderr)
 
     @unittest.skipUnless(
         shutil.which("powershell.exe") and shutil.which("wslpath"),

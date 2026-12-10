@@ -85,6 +85,26 @@ build_desktop() {
     done
 }
 
+# Ask the s3h packager whether the package to be replaced is running.
+check_s3h_package() {
+    local packager="$s3h_dir/scripts/package-windows.ps1"
+    local packager_windows
+    if [ ! -d "$s3h_dir/jtS3H-win32-x64" ]; then return 0; fi
+    if [ "$(command -v powershell.exe)" == "" ] || [ "$(command -v wslpath)" == "" ]; then
+        echo "Error: powershell.exe and wslpath are required to check the existing s3h package." >&2
+        return 1
+    fi
+    packager_windows="$(wslpath -w "$packager")"
+    if [ "$?" != "0" ] || [ -z "$packager_windows" ]; then
+        echo "Error: Could not convert the s3h packager path: $packager" >&2
+        return 1
+    fi
+    if ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$packager_windows" -CheckRunning; then
+        echo "Error: The existing s3h package cannot be replaced; nothing was built." >&2
+        return 1
+    fi
+}
+
 build_s3h() {
     local desktop_output="$desktop_dir/dist/win-unpacked"
     local log_file="$logs_dir/build_s3h.log"
@@ -107,6 +127,8 @@ case "$target" in
         ;;
     s3h) build_s3h ;;
     dist)
+        # Stop before the long Desktop build if the package is running.
+        if ! check_s3h_package; then exit 1; fi
         if ! build_desktop --refresh; then exit 1; fi
         log_file="$logs_dir/build_scratch-desktop.log"
         if ! windows_npm "$desktop_dir" package-dir 2>&1 | tee -a "$log_file"; then

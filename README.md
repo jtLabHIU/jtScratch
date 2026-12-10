@@ -187,7 +187,12 @@ anything when:
 - a repository has uncommitted changes, unpushed commits, stashes, an
   unfinished Git operation, or other worktrees (pushed commits are judged from
   the last fetch; the command does not access the network);
+- one of them is a link, a linked worktree, or not a directory;
 - a `build` or `start` is running, or there is no terminal to ask in.
+
+If the deletion is interrupted, run the command again to delete the rest. A
+directory that is no longer a usable Git repository is deleted too; it cannot
+be checked for unsaved work, so the confirmation lists it with a warning.
 
 ## Development and builds
 
@@ -227,7 +232,8 @@ These commands do not make a distribution package.
 unpacked Desktop, then packages s3h with it in `s3h/jtS3H-win32-x64`.
 `build s3h` packages s3h with the existing
 `scratch-desktop/dist/win-unpacked` instead; it does not rebuild Desktop. Both
-replace the existing `jtS3H-win32-x64` output. They produce a directory, not
+replace the existing `jtS3H-win32-x64` output. If that package is running, they
+stop before building and leave it unchanged; close it and try again. They produce a directory, not
 an installer. s3h owns validation and assembly of its applications and their
 licenses; see the [s3h README](repos/s3h/README.md) for details. The output is
 for local use; check licenses and corresponding-source requirements before

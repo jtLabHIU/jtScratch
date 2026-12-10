@@ -47,6 +47,7 @@ fi
 delete_location() {
     local location current name repository worktrees blocked answer
     local repositories=()
+    local unchecked=()
 
     location="$(realpath -e -- "$1")"
     if [ "$?" != "0" ] || [ ! -d "$location" ]; then
@@ -84,12 +85,20 @@ delete_location() {
         if [ ! -e "$repository" ] && [ ! -L "$repository" ]; then
             continue
         fi
-        if [ -L "$repository" ] || [ ! -d "$repository/.git" ] || [ -L "$repository/.git" ]; then
-            echo "Error: $repository is not a standalone Git repository." >&2
+        # Links and linked worktrees depend on something outside this directory.
+        if [ -L "$repository" ] || [ ! -d "$repository" ] || [ -L "$repository/.git" ] || [ -f "$repository/.git" ]; then
+            echo "Error: $repository is a link, a linked worktree, or not a directory." >&2
             blocked="blocked"
             continue
         fi
         repositories+=("$repository")
+
+        # An interrupted deletion leaves a directory without a usable .git; there is nothing to check in it.
+        # Name .git explicitly so that Git does not find a repository in a parent directory instead.
+        if ! git --git-dir="$repository/.git" rev-parse --git-dir >/dev/null 2>&1; then
+            unchecked+=("$repository")
+            continue
+        fi
         if ! report_unsaved_work "$repository"; then
             blocked="blocked"
         fi
@@ -119,6 +128,10 @@ delete_location() {
     {
         echo "These repositories will be permanently deleted, including build outputs and files ignored by Git:"
         printf '  %s\n' "${repositories[@]}"
+        if [ "${#unchecked[@]}" != "0" ]; then
+            echo "Warning: These are not usable Git repositories, so they were not checked for unsaved work:"
+            printf '  %s\n' "${unchecked[@]}"
+        fi
         echo "Anything else in $location will be kept."
         printf 'Delete them? [y/N] '
     } >&2
@@ -131,7 +144,8 @@ delete_location() {
     # Delete the repositories; links inside them, such as npm's, are removed without following them.
     for repository in "${repositories[@]}"; do
         echo "Deleting $repository (this may take several minutes) ..."
-        if ! rm -rf --one-file-system -- "$repository"; then
+        # Remove HEAD first so that an interrupted deletion can be resumed without looking like unsaved work.
+        if ! rm -f -- "$repository/.git/HEAD" || ! rm -rf --one-file-system -- "$repository"; then
             echo "Error: Could not delete all of $repository. Close programs that use it, and delete the rest manually." >&2
             return 1
         fi
