@@ -10,7 +10,8 @@ addon_name="jtScratch"
 addon_dir="$ETROBO_ADDON/$addon_name"
 ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/repos 2>/dev/null)"
 usage="usage: jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]
-       jtScratch repos switch|delete </absolute/path/to/jtScratchRepos>"
+       jtScratch repos switch [--force-clean] </absolute/path/to/jtScratchRepos>
+       jtScratch repos delete </absolute/path/to/jtScratchRepos>"
 
 # Show usage or version.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
@@ -26,28 +27,21 @@ action="$1"
 
 # Switch the repository location; the installer asks for confirmation and does the work.
 if [ "$action" == "switch" ]; then
-    if [ "$#" != "2" ] || [ "${2#/}" == "$2" ]; then
+    install_options=()
+    paths=()
+    for argument in "${@:2}"; do
+        if [ "$argument" == "--force-clean" ]; then
+            install_options=(--force-clean)
+        else
+            paths+=("$argument")
+        fi
+    done
+    if [ "${#paths[@]}" != "1" ] || [ "${paths[0]#/}" == "${paths[0]}" ]; then
         echo "Error: Specify the absolute path of the repository location. $usage" >&2
         exit 1
     fi
-    exec "$addon_dir/scripts/install" "$2"
+    exec "$addon_dir/scripts/install" "${install_options[@]}" "${paths[0]}"
 fi
-
-# Check whether a path is the given directory or is inside it.
-# Compare actual directories, because Windows paths can differ only in letter case.
-is_same_or_inside() {
-    local path="$1"
-    local directory="$2"
-    while :; do
-        if [ "$path" == "$directory" ] || [ "$path" -ef "$directory" ]; then
-            return 0
-        fi
-        if [ "$path" == "/" ]; then
-            return 1
-        fi
-        path="$(dirname -- "$path")"
-    done
-}
 
 # Delete the repositories in a location that is not in use.
 delete_location() {

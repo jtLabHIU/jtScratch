@@ -56,7 +56,8 @@ jtScratch start [editor] [--rebuild|--refresh]
 jtScratch start s3h
 jtScratch start desktop
 jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]
-jtScratch repos switch|delete <absolute-path-to-jtScratchRepos>
+jtScratch repos switch [--force-clean] <absolute-path-to-jtScratchRepos>
+jtScratch repos delete <absolute-path-to-jtScratchRepos>
 ```
 
 ## 作業前の確認
@@ -82,7 +83,7 @@ jtScratch repos switch|delete <absolute-path-to-jtScratchRepos>
 
 ```sh
 # リポジトリとNode.js環境をインストール
-jtScratch install [--no-clone] [<absolute-path-to-jtScratchRepos>]
+jtScratch install [--no-clone|--force-clean] [<absolute-path-to-jtScratchRepos>]
 
 # 環境を有効化し、アドオンディレクトリで対話シェルを開く
 jtScratch activate
@@ -103,7 +104,7 @@ jtScratch repos pull [editor|desktop|s3h|jtScratch ...]
 jtScratch repos push [editor|desktop|s3h|jtScratch ...]
 
 # クローン先を切り替え（なければ用意する）
-jtScratch repos switch <absolute-path-to-jtScratchRepos>
+jtScratch repos switch [--force-clean] <absolute-path-to-jtScratchRepos>
 
 # 使っていないクローン先を削除
 jtScratch repos delete <absolute-path-to-jtScratchRepos>
@@ -150,6 +151,7 @@ VS Codeでは、`jtScratch.code-workspace` を開くと自動タスクによっ�
   - 旧クローン先のリポジトリに未コミットの変更、未pushのコミット、stash、途中のGit操作がある場合は、その内容を表示してエラーにします。対象の `build`・`start` の実行中もエラーにします。
   - y/Nで確認します。端末がない場合はエラーにします。
   - 新しい場所に既存のリポジトリがある場合は、依存関係のインストール前に現在のブランチで `git pull --ff-only` を実行し、失敗した場合はエラーにします。切り替えでない通常のインストールではpullしません。
+  - `--force-clean` を指定した場合は、確認のうえで、新しい場所にあるscratch-editor・scratch-desktop・s3hを未コミットなどの有無を調べずに削除し、クローンし直します。使用中のクローン先は削除せず、未コミットなどの確認も省きません。切り替えでない場合や、新しい場所が使用中のクローン先を含む場合はエラーにします。
   - 新しい場所でクローンと依存関係のインストールを終えてから、`node_modules/@scratch` のリンクが新しい場所を指すことを確認し、旧GUIを指すWindows npmのグローバルリンクを外して、最後に `repos` を張り替えます。途中で失敗した場合、`repos` は旧クローン先のままです。
   - 切り替え後は操作のロックを解放し、インストールを繰り返さずに `scripts/activate` を実行して、有効化済みの対話シェルで終わります（`ETROBO_ADDON_JTSCRATCH_INSTALLED` で伝えます）。有効化に失敗しても切り替えは元に戻しません。
   - 旧クローン先は削除せず、生成物は引き継ぎません。

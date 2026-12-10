@@ -13,21 +13,24 @@ ver=`git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/instal
 
 # Show usage or version information without installing.
 if [ "$1" == "--help" ] || [ "$1" == "usage" ]; then
-    echo "usage: jtScratch install [--no-clone] [</absolute/path/to/jtScratchRepos>]"
+    echo "usage: jtScratch install [--no-clone|--force-clean] [</absolute/path/to/jtScratchRepos>]"
     exit 0
 elif [ "$1" == "--version" ] || [ "$1" == "version" ] || [ "$1" == "ver" ]; then
     echo "Ver.$ver"
     exit 0
 fi
 
-# Select whether missing repositories may be cloned.
-unset no_clone
+# Select whether missing repositories may be cloned, or existing ones are cloned again when switching.
+unset no_clone force_clean
 if [ "$1" == "--no-clone" ]; then
     no_clone="no-clone"
     shift
+elif [ "$1" == "--force-clean" ]; then
+    force_clean="force-clean"
+    shift
 fi
 if [ "$#" -gt 1 ] || { [ "$#" -gt 0 ] && [ "${1#--}" != "$1" ]; }; then
-    echo "Error: Invalid install arguments. Use: jtScratch install [--no-clone] [</absolute/path/to/jtScratchRepos>]" >&2
+    echo "Error: Invalid install arguments. Use: jtScratch install [--no-clone|--force-clean] [</absolute/path/to/jtScratchRepos>]" >&2
     exit 1
 fi
 
@@ -117,6 +120,12 @@ if [ -n "$switch_from" ]; then
     fi
     . "$addon_dir/scripts/repository-checks.sh"
 
+    # Never delete anything that contains the repositories in use.
+    if [ -n "$force_clean" ] && is_same_or_inside "$switch_from" "$jt_scratch_repos"; then
+        echo "Error: --force-clean cannot be used because $jt_scratch_repos contains the current location: $switch_from" >&2
+        exit 1
+    fi
+
     # Stop if anything that cannot be cloned again would be left behind.
     unset leftover
     for name in scratch-editor scratch-desktop s3h; do
@@ -148,7 +157,9 @@ if [ -n "$switch_from" ]; then
         fi
         echo "They will be switched to: $jt_scratch_repos"
         for name in scratch-editor scratch-desktop s3h; do
-            if [ -e "$jt_scratch_repos/$name" ]; then
+            if [ -n "$force_clean" ] && { [ -e "$jt_scratch_repos/$name" ] || [ -L "$jt_scratch_repos/$name" ]; }; then
+                echo "  $name: DELETE $jt_scratch_repos/$name without checking for unsaved work, and clone"
+            elif [ -e "$jt_scratch_repos/$name" ]; then
                 echo "  $name: use the existing repository and update it (git pull --ff-only)"
             else
                 echo "  $name: clone"
@@ -164,7 +175,17 @@ if [ -n "$switch_from" ]; then
     fi
 
     # If preparing the new location fails, explain that the old one is still in use.
-    trap 'echo "The repository location was not switched; it is still $switch_from. Run the same command again to resume." >&2' EXIT
+    resume_hint="Run the same command again to resume."
+    if [ -n "$force_clean" ]; then
+        resume_hint="Run the same command again to start over, or without --force-clean to keep what is already cloned."
+    fi
+    trap 'echo "The repository location was not switched; it is still $switch_from. $resume_hint" >&2' EXIT
+fi
+
+# Deleting repositories is allowed only in a location that is being switched to.
+if [ -n "$force_clean" ] && [ -z "$switch_from" ]; then
+    echo "Error: --force-clean can be used only when switching to another repository location." >&2
+    exit 1
 fi
 
 # Wine needs its 32-bit runtime to run Windows installer tools during cross-builds.
@@ -557,6 +578,20 @@ sudo apt install -y wine64 wine32:i386 mono-devel libnss3 2>&1 | tee -a "$deskto
 if [ "$?" != "0" ]; then
     echo "Error: Could not install scratch-desktop Windows build packages. See $desktop_log" >&2
     exit 1
+fi
+
+# Delete the repositories to be cloned again; links inside them are removed without following them.
+if [ -n "$force_clean" ]; then
+    for name in scratch-editor scratch-desktop s3h; do
+        if [ ! -e "$jt_scratch_repos/$name" ] && [ ! -L "$jt_scratch_repos/$name" ]; then
+            continue
+        fi
+        echo "Deleting $jt_scratch_repos/$name (this may take several minutes) ..."
+        if ! rm -rf --one-file-system -- "$jt_scratch_repos/$name"; then
+            echo "Error: Could not delete all of $jt_scratch_repos/$name. Close programs that use it, and try again." >&2
+            exit 1
+        fi
+    done
 fi
 
 # Install the repositories in the specified order.

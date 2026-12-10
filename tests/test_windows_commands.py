@@ -962,11 +962,11 @@ class WindowsCommandsTests(unittest.TestCase):
         )
         activate.chmod(0o755)
 
-        def switch(answer, target=new):
+        def switch(answer, target=new, options=()):
             master, slave = pty.openpty()
             try:
                 process = subprocess.Popen(
-                    ["bash", str(self.scripts / "repos"), "switch", str(target)],
+                    ["bash", str(self.scripts / "repos"), "switch", str(target), *options],
                     env=self.environment, stdin=slave,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 )
@@ -977,8 +977,8 @@ class WindowsCommandsTests(unittest.TestCase):
                 os.close(master)
             return process.returncode, stdout, stderr
 
-        def refused(message, answer=b"y\n", target=new):
-            status, _, stderr = switch(answer, target)
+        def refused(message, answer=b"y\n", target=new, options=()):
+            status, _, stderr = switch(answer, target, options)
             self.assertNotEqual(status, 0)
             self.assertIn(message, stderr)
             self.assertEqual(link.resolve(), old)
@@ -1092,6 +1092,47 @@ class WindowsCommandsTests(unittest.TestCase):
         self.assertEqual((new / "scratch-editor/.nvmrc").read_text(), "22\n")
         self.assertNotIn("gui-unregister", (self.root / "calls").read_text())
         self.assertNotIn("activate ", (self.root / "calls").read_text())
+
+        # --force-clean deletes the repositories in the other location without checking them.
+        (old / "s3h/untracked.txt").write_text("x")
+        git("commit", "-q", "--allow-empty", "-m", "diverged", cwd=old / "scratch-editor")
+        (old / "keep").mkdir()
+        (old / "scratch-desktop/link").symlink_to(new / "scratch-editor", target_is_directory=True)
+
+        # It never deletes the location in use, with or without another spelling of it.
+        for target in (new, link, self.root):
+            status, _, stderr = switch(b"y\n", target=target, options=("--force-clean",))
+            self.assertNotEqual(status, 0)
+            self.assertIn("--force-clean can", stderr)
+        for arguments in ((), (str(new),)):
+            result = self.run_command("install", "--force-clean", *arguments)
+            self.assertNotEqual(result.returncode, 0)
+
+        # The location in use is still checked for unsaved work.
+        status, _, stderr = switch(b"y\n", target=old, options=("--force-clean",))
+        self.assertNotEqual(status, 0)
+        self.assertIn(f"Uncommitted changes in {new / 'scratch-editor'}", stderr)
+        self.assertTrue((old / "s3h/untracked.txt").is_file())
+        shutil.rmtree(new / "scratch-editor/node_modules")
+        shutil.rmtree(new / "scratch-desktop/node_modules")
+
+        # Nothing is deleted without consent.
+        status, _, stderr = switch(b"n\n", target=old, options=("--force-clean",))
+        self.assertNotEqual(status, 0)
+        self.assertIn(f"DELETE {old / 's3h'} without checking", stderr)
+        self.assertTrue((old / "s3h/untracked.txt").is_file())
+        self.assertEqual(link.resolve(), new)
+
+        status, _, stderr = switch(b"y\n", target=old, options=("--force-clean",))
+        self.assertEqual(status, 0, stderr)
+        self.assertEqual(link.resolve(), old)
+        self.assertFalse((old / "s3h/untracked.txt").exists())
+        self.assertFalse((old / "scratch-desktop/link").is_symlink())
+        self.assertEqual((old / "scratch-editor/.nvmrc").read_text(), "24\n")
+        self.assertTrue((old / "keep").is_dir())
+        self.assertTrue((new / "scratch-editor/.git/HEAD").is_file())
+        status, _, stderr = switch(b"y\n")
+        self.assertEqual(status, 0, stderr)
 
         # A missing old location does not prevent switching back.
         shutil.rmtree(new)

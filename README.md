@@ -131,7 +131,7 @@ network, and `push` publishes commits to the remote.
 ## Switch the repository location
 
 ```sh
-jtScratch repos switch </absolute/path/to/jtScratchRepos>
+jtScratch repos switch [--force-clean] </absolute/path/to/jtScratchRepos>
 ```
 
 This is the same as `jtScratch install <path>` with a path other than the
@@ -144,6 +144,10 @@ before that, the old location stays in use and the same command resumes.
 - It stops without changes when a repository in the old location has
   uncommitted changes, unpushed commits, stashes, or an unfinished Git
   operation, or while a `build` or `start` is running. Commit and push first.
+- With `--force-clean`, existing `scratch-editor`, `scratch-desktop`, and `s3h`
+  in the new location are permanently deleted **without checking for unsaved
+  work**, and cloned again. Other files there are kept. The location in use is
+  never deleted and is still checked for unsaved work.
 - It asks for confirmation, so it needs a terminal; `--no-clone` cannot switch.
 - On Windows the new location must be on a Windows drive. The Windows npm
   global link to the old GUI is removed, and the next `build desktop` registers

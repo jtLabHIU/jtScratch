@@ -38,3 +38,19 @@ report_unsaved_work() {
     done
     [ -z "$unsaved_work" ]
 }
+
+# Check whether a path is the given directory or is inside it.
+# Compare actual directories, because Windows paths can differ only in letter case.
+is_same_or_inside() {
+    local path="$1"
+    local directory="$2"
+    while :; do
+        if [ "$path" == "$directory" ] || [ "$path" -ef "$directory" ]; then
+            return 0
+        fi
+        if [ "$path" == "/" ]; then
+            return 1
+        fi
+        path="$(dirname -- "$path")"
+    done
+}
