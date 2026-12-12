@@ -17,7 +17,7 @@
 
 ## Bluetooth・micro:bit（s3h・jtV2micro:bit）
 
-- Bluetoothアダプターが無効な場合・ない場合の動作（「提案と検証順序」の対応結果）
+- Bluetoothアダプターがない場合（デバイスマネージャーで無効にした場合など）の動作。設定でオフにした場合は確認済み（「提案と検証順序」の対応結果）
 - Windowsの他のBluetooth機器の利用への影響（同上）
 - No Pairing Requiredでは近くの第三者も接続できるため、授業などで使う際の運用上の注意（同上）
 - BLEのLinux対応（同上）
