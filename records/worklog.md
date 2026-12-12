@@ -685,3 +685,25 @@
   - WebSocket切断処理：1つのクライアントが切れても、ほかのクライアントの処理を止めません。
   いずれもs3hのテストがあり、2026-12-07の実機確認（接続、電源断の検知、電源断中の接続の失敗、再接続）と、
   2026-12-11以降の確認でも問題は出ていません。追加の実装は不要のため、backlogから外しました。
+
+### ラジコン操作（`rc`）の返答待ち
+
+- **確認したこと**：Telloは `rc` に返答しないと思われるため、返答を待って長く止まらないか。
+- **結果**：jtTelloの「ラジコン操作」ブロックは、`rc` を順番待ちも返答待ちもしない送り方（`async`）で送っていました
+  （[scratch3_jttello](../repos/scratch-editor/packages/scratch-vm/src/extensions/scratch3_jttello/index.js) の `rc`）。
+  返答を待たないため、長く止まることはありません。Telloが返答した場合も、残った返答は次の命令の前に捨てられます。
+  コードの確認だけで、変更はしていません。
+
+### `io_helper.js` の失敗するテスト（scratch-editor `ecb717840`）
+
+- **問題**：jtV2micro:bitからMeshのブロックを外した後も、VMの単体テスト `io_helper.js` に、jtV2micro:bitでMeshを使うテスト2件が残っており、
+  `extension.startMeshServer is not a function` で失敗していました。
+- **対処**：この2件をjtMeshだけのテストにしました（scratch-editor）。
+- **確認**：VMの単体テスト（`io_helper.js`・`test_extension_jtv2microbit.js`）184件がすべて通りました。ESLintの警告は変更前と同じ7件です。
+
+### s3hの `addDeviceInfo` の上書き（s3h `697ddd1`）
+
+- **問題**：`addDeviceInfo` で上書きを指定すると、`removeDeviceInfo` を `this.` なしで呼んでいるためエラーになるはずでした。
+  `removeDeviceInfo` も、配列を走査しながら要素を削除していました。現在の呼び出しは上書きを指定していないため、影響は出ていませんでした。
+- **対処**：`this.removeDeviceInfo` を呼ぶように直し、`removeDeviceInfo` は後ろから削除するようにしました（s3h）。
+- **確認**：追加したテストを含め、s3hのテスト154件がすべて通りました。
