@@ -886,3 +886,46 @@
   ステージがない場合と、プロジェクトにないメッセージの場合は、ログを出して無視します。helperはcentral-dispatchを使わなくなりました。
 - **確認**：Runtimeが2つある場合に持ち主のRuntimeだけが動くこと、ステージがない場合に例外にならないことのテストを加え
   （修正前は `TypeError` で失敗）、VMの単体テスト201件と統合テスト53件がすべて通りました。
+
+### ffplayの取得元にGyanのGitHubミラーを追加（s3h `9df11c9`）
+
+- **問題**：`jtScratch install` で、s3hの外部アプリの準備がffplayの取得で失敗しました
+  （`curl: (22) ... error: 503`）。gyan.devの `ffmpeg-release-essentials.zip` は
+  `packages/ffmpeg-9.1-essentials_build.zip` へ転送され、転送先のZIPとチェックサムがどちらも
+  `503`（`Retry-After: 600`）を返していました。同じ版（9.1）は、Gyan本人のGitHubミラー
+  GyanD/codexffmpeg からSHA-256のダイジェスト付きで取得できました。
+- **対処**（s3h `scripts/install-external-apps.sh`）：gyan.devからZIPかチェックサムを取得できない場合は、
+  途中まで取得したファイルを消してから、GyanD/codexffmpegの最新リリースにある
+  `ffmpeg-*-essentials_build.zip` を1つだけ選んで取得します。WiFiManagerと同じく、タグ・URLの形と
+  GitHubのダイジェストを確かめ、展開以降の検証は従来どおりです。gyan.devから取得できてチェックサムが
+  一致しない場合は、ミラーへ切り替えずにエラーにします。s3hのREADMEにも記載しました。
+- **確認**：ミラーへの切り替え、ミラーのダイジェスト・URLの不正、gyan.devのチェックサム不一致で
+  切り替えないことのテストを加え、s3hのPythonテスト21件とWindowsの `npm test` 166件がすべて通りました。
+  実際のミラーのリリース情報で、ZIPのアセットが1つ選ばれることも確認しました。ミラーからの実際の
+  ダウンロードと展開は行っていません。
+
+## 2026-12-13
+
+### インストールする依存関係の見直し（Wine・monoと、s3hの `electron-rebuild` の削除）
+
+- **確認したこと**：`jtScratch install` が不要になったものまでインストールしていないか。
+- **結果**：
+  - nobleは必要です。micro:bitのBLE（jtDevBLE.jsをutilityProcessで起動し、jtDevMicrobit.jsが読み込む）で使っています。
+    HCI用のoptional依存関係は方針どおり入っておらず（`npm ls` でUNMET OPTIONAL）、Windows用のビルド済みバイナリ
+    （`prebuilds/win32-x64`）を使うため、ローカルでのコンパイルも起きていません。s3hの `node_modules` に、lockfileにない
+    パッケージはありませんでした。`electron-winstaller` はapp-builder-libのpeer依存関係として入るもので、外せません。
+  - Wine・monoは不要でした。installはLinuxからのクロスビルド用に、i386アーキテクチャの有効化と
+    `wine64`・`wine32:i386`・`mono-devel`・`libnss3` を毎回インストールしていました。今のbuild・startはWindowsでしか動かず、
+    ビルドはWindowsのNode.jsで行うため、これらを使う処理はありません。
+  - `build-essential` は、`ETROBO_OS=win` ではWSL側のnpm installを行わないため使っていませんが、
+    将来のUbuntu対応のために残しました（ユーザーの判断）。
+  - s3hの `electron-rebuild` スクリプトは、使っていない `opencv4nodejs` を指し、`electron-rebuild` 自体も入っていませんでした。
+- **対処**：
+  - jtScratch：installからi386の有効化とWine・mono・libnss3のインストールを外しました。scratch-desktopのインストールログは、
+    Wineのインストールで空にしていたものを、他のリポジトリと同じくinstall_repositoryで空にするようにしました。
+    READMEには、入れなくなったことと、すでに入っているパッケージは残したままなので必要なら手動で `sudo apt remove` することを
+    記載しました（`libnss3` は他のアプリが使うことが多いので残すよう案内）。
+  - s3h：`package.json` から `electron-rebuild` スクリプトを削除しました（s3h `e2a4588`）。
+- **確認**：installがWine・mono・`dpkg --add-architecture` を呼ばないことと、Desktopのログが実行のたびに作り直されることを
+  回帰テストで確かめ、jtScratchの回帰テスト55件がすべて通りました。s3hのPythonテスト21件とWindowsの `npm test` 166件も通りました。
+  実際の `jtScratch install` は実行していません。
