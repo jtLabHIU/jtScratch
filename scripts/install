@@ -188,16 +188,6 @@ if [ -n "$force_clean" ] && [ -z "$switch_from" ]; then
     exit 1
 fi
 
-# Wine needs its 32-bit runtime to run Windows installer tools during cross-builds.
-if [ "$(dpkg --print-foreign-architectures | grep -Fx "i386")" == "" ]; then
-    echo "Enabling the i386 architecture for Windows Electron build tools ..."
-    sudo dpkg --add-architecture i386
-    if [ "$?" != "0" ]; then
-        echo "Error: Could not enable the i386 architecture required by Wine." >&2
-        exit 1
-    fi
-fi
-
 # install required packages if not already installed
 echo "Updating APT package lists and installing tools needed to build the repositories ..."
 sudo apt update
@@ -448,11 +438,7 @@ install_repository() {
     local inside_work_tree
 
     # create or clear the log file and check for write permission
-    if [ "$name" == "scratch-desktop" ]; then
-        : >> "$log_file"
-    else
-        : > "$log_file"
-    fi
+    : > "$log_file"
     if [ "$?" != "0" ]; then
         echo "Error: Could not write log file: $log_file" >&2
         exit 1
@@ -565,20 +551,6 @@ install_repository() {
 
 echo "Repositories will be stored in: $jt_scratch_repos"
 echo "Logs will be stored in: $logs_dir"
-
-# Install desktop build tools even when repositories are not yet available.
-desktop_log="$logs_dir/install_scratch-desktop.log"
-: > "$desktop_log"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not write log file: $desktop_log" >&2
-    exit 1
-fi
-echo "Installing packages required for Windows Electron builds (wine64, wine32:i386, mono-devel, libnss3) ..." | tee -a "$desktop_log"
-sudo apt install -y wine64 wine32:i386 mono-devel libnss3 2>&1 | tee -a "$desktop_log"
-if [ "$?" != "0" ]; then
-    echo "Error: Could not install scratch-desktop Windows build packages. See $desktop_log" >&2
-    exit 1
-fi
 
 # Delete the repositories to be cloned again; links inside them are removed without following them.
 if [ -n "$force_clean" ]; then

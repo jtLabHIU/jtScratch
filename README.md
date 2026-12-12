@@ -47,10 +47,13 @@ Git, curl, and the build tools required by native npm dependencies
 the configured APT sources, it downloads and registers Microsoft's Ubuntu APT
 repository configuration before installing it. This changes system-wide APT
 sources and can affect which Microsoft .NET packages APT selects.
-For scratch-desktop Windows Electron builds,
-the installer enables the i386 architecture and installs `wine64`, `wine32:i386`,
-`mono-devel`, and `libnss3`. The Wine runtimes are needed to run Windows
-installer tooling during cross-builds. In WSL, it also installs nvm-windows
+Builds run with Windows Node.js, so the installer no longer installs Wine or
+Mono for cross-builds. Earlier versions enabled the i386 architecture and
+installed `wine64`, `wine32:i386`, `mono-devel`, and `libnss3`; they are left
+in place. If nothing else on the system uses them, remove them manually with
+`sudo apt remove wine64 wine32:i386 mono-devel` and `sudo apt autoremove`
+(check the packages APT lists before confirming; `libnss3` is often used by
+other applications, so keep it). In WSL, the installer also installs nvm-windows
 through winget and activates the Node.js version from `.nvmrc` for Windows-side
 debugging. Logs are written separately to `logs/install_scratch-editor.log`,
 `logs/install_scratch-desktop.log`, `logs/install_s3h.log`, and `logs/windows-node.log`.
