@@ -15,9 +15,6 @@
 
 ## ビルド・配布・依存関係
 
-- ffplayをGyanのGitHubミラー（GyanD/codexffmpeg）から実際に取得・展開する動作の確認
-  （2026-12-12にgyan.devが503を返して追加。`jtScratch install` を再実行して確認する）
-
 ## Bluetooth・micro:bit（s3h・jtV2micro:bit）
 
 - Bluetoothアダプターが無効な場合・ない場合の動作（「提案と検証順序」の対応結果）
