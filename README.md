@@ -290,6 +290,17 @@ fixed there.
   clicking the next reporter block. Command blocks of the jt extensions return
   nothing, so they show no bubble.
 
+## jtHTTP
+
+The jtHTTP block sends a GET request to the URL followed by the encoded
+message, directly from the browser (or Desktop), not through s3h. It returns
+the response body, even for an error status, or an empty string if the request
+fails or takes longer than 1 second. The server must allow the editor's origin
+with CORS, for example by sending `Access-Control-Allow-Origin: *`; otherwise
+the browser hides the response and the block returns an empty string. A browser
+extension that bypasses CORS hides this requirement, so turn it off when
+checking a server.
+
 ## Migration assets
 
 `bash records/migration/migrate.sh` copies the files in `records/migration/` into
