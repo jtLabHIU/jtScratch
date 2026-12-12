@@ -103,6 +103,8 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
   scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
   nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
 - s3hのjtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。
+- `records/backlog.md` から項目を外して見出しの下が空になっても、見出しは消さずに残します。
+  新しい見出しが必要な場合は、ユーザーに確認してから追加します。
 
 ## コマンド（現行実装）
 
