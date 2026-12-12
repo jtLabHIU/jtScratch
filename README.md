@@ -277,6 +277,19 @@ Existing Linux-installed `node_modules` must be preserved or removed before
 preparing Windows dependencies; the installer rejects a `.bin` directory
 without Windows `.cmd` files, but cannot detect every mixed tree.
 
+## Known issues
+
+These come from the upstream Scratch repositories and are left until they are
+fixed there.
+
+- Clicking reporter blocks one after another can stop the clicked script: if a
+  result arrives while the bubble of the previous result is still shown,
+  scratch-blocks throws an error. The dev server shows it as a red overlay,
+  which Esc closes. Desktop and the distribution package stop the script in the
+  same way. Wait for the bubble to close, or click elsewhere to close it, before
+  clicking the next reporter block. Command blocks of the jt extensions return
+  nothing, so they show no bubble.
+
 ## Migration assets
 
 `bash records/migration/migrate.sh` copies the files in `records/migration/` into
