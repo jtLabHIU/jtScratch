@@ -23,7 +23,6 @@
 - 旧mBlock/RESTクライアント向けBLE/RESTの復旧。`mblock_mod` は `false` のままで、
   [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) は使われていない（「s3h本体への組み込み」「現状と残る課題」）
 - 値の解釈をScratch側からs3h側へ移すかの検討（readme_jtDevice.mdの構想。「s3h本体への組み込み」「現状と残る課題」）
-- `magnetometerData`・`magnetometerBearing` の通知が頻繁に流れる件の、購読対象の絞り込みや間引き（「s3h本体への組み込み」）
 - V2の未校正の判定（値だけでは判定できない）と、校正状態の扱いの設計（「磁力計キャリブレーションの隔離実機検証」）
 - `writeWithoutResponse`、長いペイロードの分割、`writeWithoutResponse` を含む他のGATT操作の処理中の切断、
   `magneto.cjs` の模擬テスト（「GATT書き込みの隔離実機検証」「磁力計キャリブレーションの隔離実機検証」）
