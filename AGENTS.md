@@ -103,6 +103,10 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
   scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
   nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
 - s3hのjtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。
+- GUIの拡張機能の一覧（`scratch-gui/src/lib/libraries/extensions/index.jsx`）は、名前が `FormattedMessage` の項目を
+  アイコン画像のURL（`iconURL`）で見分けます。同じ画像を使う項目が2つあると、どちらを選んでも先の項目が追加されます
+  （ブラウザのConsoleに `Encountered two children with the same key` が出ます）。同じ画像を使う場合は、
+  別のファイル名で複製して使います（例：`microbit/microbit-uart.png`）。
 - `records/backlog.md` から項目を外して見出しの下が空になっても、見出しは消さずに残します。
   新しい見出しが必要な場合は、ユーザーに確認してから追加します。
 
