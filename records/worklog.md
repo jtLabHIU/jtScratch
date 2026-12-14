@@ -1192,3 +1192,30 @@
   READMEの「制約」に、一覧のアイコンの件をAGENTS.mdの注意に書きました（ユーザーの了承済み）。
 - **未対処**：micro:bitが止まると、s3hのBluetoothのホストがアクセス違反（終了コード3221225477）で落ちました（再現性あり）。
   backlogに加えました。
+
+### micro:bit (UART)のV2での070と、hexファイルの配布（s3h `6f180d0`）
+
+- **問題**：V2（pogot）で、メロディー（`ml`）のあとに効果音（`se`）を鳴らすと、メロディーが終わって3秒たってからでも、
+  効果音の途中でmicro:bitが070で止まりました。効果音だけ、メロディーだけでは止まりませんでした。MakeCode v9.0.13
+  （codal-microbit-v2 v0.3.5）で作ったhexでした。
+- **確認したこと**：pxt-microbitのissue 6629（Bluetoothと音楽で070。codal-microbit-v2のissue 506で追跡、未修正）と合い、
+  v7（codal 0.2.68）では起きないと報告されています。v7（makecode.microbit.org 7.0.61）で作ったhexでは、同じ手順と、
+  長いメロディーの最中の効果音でも止まりませんでした。v4（4.0.24、codal 0.2.35）では `main.ts` をコンパイルできませんでした。
+  大元の不具合なので直さず、V2用のhexはv7で作ることにしました。V1用は、gepitで確かめたv4（microbit-dal v2.2.0-rc6）で作ります。
+  hexはエディターのランタイムとともにコンパイルされるため、書き込み方ではなく、作ったエディターの版で決まります。
+- **確認したこと**（同じくpogot）：止まる前と、v7のhexで、文字を流す間隔・数・点・反転・棒グラフ・明るさ・加速度センサーの範囲・
+  ロゴとタッチと3Gの登録・プル・デジタルとアナログの入出力・周期・サーボ・音量・テンポ・鳴らし続ける・休む・止める・メロディー・
+  効果音・内蔵スピーカーの切り替えの命令が答え、ボタン・ジェスチャーのイベントが届きました。
+- **対処**（s3h。ユーザーの指示で、MakeCodeの版を指定させずに済むよう配布物にhexを含める）：
+  - ユーザーが作った `jtscratch-uart-v1.hex`（v4。V1・V2両用のユニバーサルhex）と `jtscratch-uart-v2.hex`（v7）を
+    `microbit/jtscratch-uart` に置きました。
+  - hexに含まれるソフトウェア（pxt-microbit、pxt-common-packages、codal-core・codal-nrf52・codal-microbit-v2、
+    codal-microbit-nrf5sdk、microbit-dal、mbed-classic、nrf51-sdk、SoftDevice）とライセンス、作ったエディターとランタイムの版を
+    `THIRD_PARTY_NOTICES.md` にまとめ、各リポジトリのライセンスの原文を `licenses/` に写しました（GitHubの原文を取得。
+    Apache-2.0はpxt-microbitの写しの日付が誤っていたため、apache.orgの原文）。NordicのSDKのライセンスはNordicのチップとともに
+    使う場合に限るなどの条件があり、micro:bitへの書き込みに使う限り満たします。
+  - READMEに、hexの書き込み方（USBハブを通さない）と、作り直す手順（V2はv7、V1はv4。「問題」が0件か、No Pairing Required、
+    版が変わったらTHIRD_PARTY_NOTICES.mdを直す）を書きました。
+  - `scripts/build.command` は、hexとライセンスの表示がそろっているかを組み立ての前に確かめ、配布フォルダーの直下に
+    `microbit/jtscratch-uart` として写します。`package.json` の `files` から `microbit` を外し、アプリの中には入れません。
+- **確認**：s3hのテスト181件と、Pythonのテスト25件（組み立てのテストにhexの写しと、hexがないときのエラーを追加）が通りました。

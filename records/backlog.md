@@ -25,7 +25,9 @@
 - 値の解釈をScratch側からs3h側へ移すかの検討（readme_jtDevice.mdの構想。「s3h本体への組み込み」「現状と残る課題」）
 - **micro:bitが止まったときのBluetoothのホストの異常終了**：micro:bit (UART)をV1で試したとき、micro:bitが020で止まると、
   s3hのBluetoothのホスト（`jtDevBLE.js` を動かす `utilityProcess`）がアクセス違反（終了コード3221225477）で落ちました（再現性あり）。
-  s3h本体は動き続け、次の接続にはs3hの起動し直しが要りました。nobleまたはWindowsのBLEの層で起きていると思われます
+  V2で070で止まったときも起き、そのときはホストが自動で起動し直しました（2026-12-14）。nobleまたはWindowsのBLEの層で
+  起きていると思われます。同じとき、s3h本体のログに `UnhandledPromiseRejectionWarning: Error: micro:bit disconnected.`
+  （`jtWebSockRepeater.js` の366行目）も出ました。切断時に処理されないエラーが残っています
 
 ## micro:bit拡張機能（micro:bit (GATT)・micro:bit (UART)）
 
@@ -43,15 +45,15 @@
   - V1でサービスを3つ以上有効にするとメモリーが足りなくなるため、V1で使えるサービスの組み合わせ
 - micro:bit (GATT)の確認用sb3（s3hの `tests/jtV2microbit-test.sb3`）を、追加したブロックに合わせて広げるか
 - **micro:bit (UART)の実機確認の残り**：
-  - V2（pogot）でScratchから、すべてのブロックを確かめる（s3hに直接命令を送る確認だけ済み。`watchGesture`・`st` を加えた
-    今の `main.ts` は、V2の実機では未確認）。未確認の命令：文字を流す間隔、数、点・反転、棒グラフ、明るさの設定、
-    加速度センサーの範囲、ロゴ、端子のタッチ（`tc`・`tw`）、3G・6G・8G、端子の入出力・周期・プル・サーボ、
-    鳴らし続ける・休む・止める・音量・テンポ・メロディー・効果音・内蔵スピーカー
-  - V1（gepit）で、表示・センサー・端子の命令をひととおり。ポーリングのハットで、短く押したボタンや一瞬のゆさぶりを
-    どのくらい見逃すか
+  - V2（pogot、`jtscratch-uart-v2.hex`）でScratchから、すべてのブロックを確かめる。s3hに直接命令を送る確認では、
+    すべての命令が答え、ボタン・ジェスチャーのイベントも届いた。ロゴ・端子のタッチ・3Gのイベントが実際に届くか、
+    表示・音・端子の出力が見た目・聞こえ方として正しいかは未確認
+  - V1（gepit、`jtscratch-uart-v1.hex`）で、表示・センサー・端子の命令をひととおり。ポーリングのハットで、短く押したボタンや
+    一瞬のゆさぶりをどのくらい見逃すか
   - 1行の長さの上限（拡張機能は文字を50文字に切り詰める。プログラム側の受け取りの上限は未確認）
 - micro:bit (UART)の確認用sb3を用意するか
-- 専用プログラムのhexを、MakeCodeを使わずに用意する方法（配布用のhexをリポジトリに置くかなど）
+- hexに含まれるNordicのSoftDevice（V1はS110、V2はS113）に付くライセンスの原文の確認。公開されているmicro:bitの
+  ランタイムのリポジトリでは見つからず、THIRD_PARTY_NOTICES.mdではNordicのSDKのライセンスの条件に従うとした
 
 ## Tello・Wi-Fi・ネットワーク
 
