@@ -1254,3 +1254,21 @@
   - 作り直したhexのgepitで、IDを100以上にしても `hi`・`dn`・`?unknown command`・`st` の返答がすぐ届きました。
   - 拡張機能と同じ順序（接続、`hi`、`st`）で、20文字の表示・模様の表示・`st` を5回くり返して、すべて答えが返りました。
   - VMの単体テスト188件、s3hのテスト181件、Pythonのテスト25件が通り、ESLintのエラーは0件でした。
+
+### BluetoothとWi-Fiのアダプターがない場合の動作
+
+- **問題**：Bluetoothアダプターがない場合の動作は未確認でした。Wi-Fiアダプターがない場合（s3h `b0552a9`）は、
+  模擬テストだけで、実機では確認していませんでした。
+- **確認**：どちらのアダプターも搭載していないPC（Windows、有線LAN）で `jtScratch start s3h` を実行し、
+  WebSocketで直接要求を送りました（s3h `5ef0556`。editorとDesktopは使っていません）。
+  - Bluetooth：nobleの状態は `unsupported` でした。スキャンは `Bluetooth adapter is not powered on: unsupported`、接続は
+    `BLE adapter did not reach poweredOn within 5 seconds: unsupported` で、どちらも約5秒で失敗しました。くり返しても同じでした。
+    スキャン中の接続は `Bluetooth is busy: scan`、未接続での読み取りとUARTの命令は `micro:bit is not connected.` ですぐに失敗しました。
+  - Bluetoothのホストは1回起動しただけで、異常終了も再起動もしませんでした。
+  - Wi-Fi：Telloへの接続は `Wi-Fi is not available: no Wi-Fi interface found` で失敗しました（1回目は約4.7秒、以後は約0.6秒）。
+    このPCの `netsh wlan show interfaces` は終了コード0を返します。
+  - スキャンとTelloへの接続を同時に要求しても、互いに妨げず、すべての要求に答えが返りました。
+  - Ctrl+Cで止めた後、s3hのプロセスとポート5963の待ち受けは残りませんでした。
+- **結果**：想定どおりで、ソースの変更は不要でした。s3hのREADMEに、Wi-Fiアダプターがない場合を実機で確認したことを書きました（s3h `2b6cd03`）。
+- **未確認**：Ctrl+Cはプロセスを止めるため、ウィンドウを閉じるなどの通常の終了の処理は通っていません。
+  使用中にアダプターを無効にした場合や、USBのアダプターを抜いた場合も試していません。
