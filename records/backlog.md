@@ -23,12 +23,6 @@
 - 旧mBlock/RESTクライアント向けBLE/RESTの復旧。`mblock_mod` は `false` のままで、
   [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) は使われていない（「s3h本体への組み込み」「現状と残る課題」）
 - 値の解釈をScratch側からs3h側へ移すかの検討（readme_jtDevice.mdの構想。「s3h本体への組み込み」「現状と残る課題」）
-- **micro:bitが止まったときのBluetoothのホストの異常終了**：micro:bit (UART)をV1で試したとき、micro:bitが020で止まると、
-  s3hのBluetoothのホスト（`jtDevBLE.js` を動かす `utilityProcess`）がアクセス違反（終了コード3221225477）で落ちました（再現性あり）。
-  V2で070で止まったときも起き、そのときはホストが自動で起動し直しました（2026-12-14）。2026-12-15にもV1の020のたびに
-起き、ホストは自動で起動し直しました。nobleまたはWindowsのBLEの層で
-  起きていると思われます。同じとき、s3h本体のログに `UnhandledPromiseRejectionWarning: Error: micro:bit disconnected.`
-  （`jtWebSockRepeater.js` の366行目）も出ました。切断時に処理されないエラーが残っています
 
 ## micro:bit拡張機能（micro:bit (GATT)・micro:bit (UART)）
 
