@@ -17,7 +17,6 @@
 
 ## Bluetooth（s3h）
 
-- 使用中にBluetoothアダプターがなくなった場合（デバイスマネージャーで無効にする、USBのアダプターを抜く）の動作。最初からない場合と、設定でオフにした場合は確認済み（「提案と検証順序」の対応結果）
 - Windowsの他のBluetooth機器の利用への影響のうち、マウス・イヤホンなどの普段使う機器と、Classicの機器（EV3、iPhoneのテザリングなど）との同時利用。別のアプリのBluetooth LEとの共存は確認済み（同上）
 - BLEのLinux対応（同上）
 - 旧mBlock/RESTクライアント向けBLE/RESTの復旧。`mblock_mod` は `false` のままで、
