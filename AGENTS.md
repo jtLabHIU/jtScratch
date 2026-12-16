@@ -24,7 +24,7 @@
 - Windows側の起動、変更監視、プロセス停止には `scripts/` 内のPowerShellを使用します。
 - `repos/` は、クローン先の場所にかかわらず内部スクリプトが同じパスで外部リポジトリを参照できるようにするシンボリックリンクです。リポジトリ本体はこのディレクトリにコミットしません。
 - `logs/` はインストールおよびビルドのログ配置先です。
-- `records/` は開発記録の配置先です。`records/backlog.md` はこれから実施する事項、`records/worklog.md` は対応した事項の記録です。`records/migration/` は旧版から現行版への移行段階の記録（アーカイブ）と移行用の素材で、以後は更新しません。
+- `records/` は開発記録の配置先です。`records/backlog.md` はこれから実施する事項、`records/worklog.md` は対応した事項の記録です。`records/handoff.md` は次のセッションへの引き継ぎで、ある場合だけ置かれます（「セッションの引き継ぎ」）。`records/migration/` は旧版から現行版への移行段階の記録（アーカイブ）と移行用の素材で、以後は更新しません。
 
 内部スクリプトは、外部リポジトリを次の固定パスから参照します。実際のクローン先は `repos/` のリンク先です。
 
@@ -67,7 +67,8 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 2. `README.md`、対象スクリプト、および `jtScratch.code-workspace` の動作を確認する。
 3. 不要な変更、生成物、各リポジトリの既存の未コミットの変更を上書きしない。
 4. 作業前後で `git status --short` を確認する。
-5. 作業前に `records/backlog.md` と `records/worklog.md` を読み、これから実施する事項と最近の対処を把握する。作業後は、対応した事項をworklog.mdに記録してbacklog.mdから外し、新たに見つかった未検証・未実装の事項をbacklog.mdに加える。
+5. `records/handoff.md` があれば、最初に「セッションの引き継ぎ」の手順で引き継ぐ。
+6. 作業前に `records/backlog.md` と `records/worklog.md` を読み、これから実施する事項と最近の対処を把握する。作業後は、対応した事項をworklog.mdに記録してbacklog.mdから外し、新たに見つかった未検証・未実装の事項をbacklog.mdに加える。
 
 各リポジトリの責務は次のとおりです。
 
@@ -77,6 +78,28 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 - s3h: jtS3H本体（BLEなどのデバイス連携）、外部アプリの準備、ローカル実行用出力の検証と組み立て。
 
 このAGENTS.mdは必要に応じて更新してよいが、更新する前に方針をユーザーに確認する。
+
+## セッションの引き継ぎ
+
+次のセッションへの引き継ぎは `records/handoff.md` に書きます。次のセッションは、別のマシンで始まる場合があります。
+
+引き継ぎを残すとき（ユーザーがセッションを切り替えるとき）：
+
+1. `records/handoff.md` に、日付、次に行うこと、未完了の作業と未コミット・未pushの変更、機材や環境の状態を書く。
+   `records/backlog.md`・`records/worklog.md`・READMEに書くべきことは先にそちらへ書き、ここには重ねて書かない。
+2. そのマシンにしかないもの（一時フォルダーのスクリプトなど）は、そのことが分かるように書く。
+   ユーザー名やPC名などの個人情報は書かない。
+3. 別のマシンでも読めるように、ユーザーに確認してからコミットし、pushする。文書だけの変更でも、引き継ぎはコミットする。
+
+引き継ぎを受けるとき（セッションの開始時に `records/handoff.md` がある場合）：
+
+1. ユーザーの最初の依頼に取りかかる前に全文を読み、引き継いだ内容と次に行うことをユーザーに短く伝える。
+   ユーザーの依頼が引き継ぎと異なる場合は、依頼を優先する。
+2. 日付と `git log` を見比べ、すでに済んだ内容でないかを確かめる。
+3. まだ残っている注意点などで、記録に残すべきものは `records/backlog.md` などへ移す。
+4. `records/handoff.md` を削除する（空のファイルとしては残さない。ファイルがあることが、引き継ぎがある印になる）。削除は次のコミットに含め、それまでに別のマシンへ移る場合はコミットとpushを確認する。
+
+別のマシンで始めるときは、ユーザーが先に `jtScratch repos pull` を実行します。
 
 ## エージェントが作業するときの注意
 
@@ -88,6 +111,10 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 
 現在の注意は次のとおりです。
 
+- コミットは変更ごとに分け、コードの変更はコミットのたびにユーザーに確認します。文書だけの変更では、コミットも確認もせず次へ進み、
+  次のコードの変更のコミットに含めます（引き継ぎの `records/handoff.md` は例外）。pushは、ユーザーに頼まれたときだけ行います。
+- 確認して問題がなかった項目は `records/backlog.md` から外します。「問題が報告されたら見直す」のような項目は残しません。
+- `records/backlog.md` と `records/worklog.md` には、`build dist` などでのビルドし直しを促す項目を書きません。
 - 開発環境の準備は `jtScratch install` に一本化しています。nobleのHCI用のoptional依存関係は使いません。
 - 依存関係はWindowsのnpmで導入されているため、VM・s3hのテストとESLintはWindows側のNode.jsで実行します。
   - VMの例（WSLから、scratch-vmのディレクトリで）:
