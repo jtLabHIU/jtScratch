@@ -1,4 +1,4 @@
-# 次のセッションへの引き継ぎ（2026-12-16）
+# 次のセッションへの引き継ぎ（2026-12-16、2026-12-21に更新）
 
 読み終えたら、AGENTS.mdの「セッションの引き継ぎ」に従ってこのファイルを削除してください。
 
@@ -17,6 +17,7 @@ V1の確認では残りませんでした（worklogに記録あり）。V2でも
 ## 状態
 
 - 未コミット・未pushの変更はありません（scratch-editor、s3h、jtScratch）。
+- 2026-12-21はTelloのbacklogを進め、この引き継ぎは後回しにしました（worklogに記録あり）。
 - pogotとgepitには、UART版のhex（`jtscratch-uart-v2.hex`、`jtscratch-uart-v1.hex`）が入っています。
 - s3hとeditorは、ユーザーが自分のターミナルで起動します。
 
