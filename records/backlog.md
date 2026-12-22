@@ -33,8 +33,6 @@
   `tests/jtV2microbit-gatt-check.sb3` で確かめる（MakeCodeの最新版でhexを作る）
   - V1で、LED・ボタン以外のサービスの組み合わせ（2つまで）での各ブロックの動作（加速度・ジェスチャー・温度・端子など）。
     LED・ボタンは土台のプログラム（`microbit/jtscratch-gatt`）で確認済み
-- micro:bitの確認がすべて終わったら、確認に使ったWindowsの `%LOCALAPPDATA%\Temp\jtscratch-check`（s3hに直接命令を送る
-  `seq.js` などのスクリプト。2026-12-16の作業のPCだけにある）を削除する（ユーザーと約束済み）
 - micro:bit (UART)の確認用sb3を用意するか
 - hexに含まれるNordicのSoftDevice（V1はS110、V2はS113）に付くライセンスの原文の確認。公開されているmicro:bitの
   ランタイムのリポジトリでは見つからず、THIRD_PARTY_NOTICES.mdではNordicのSDKのライセンスの条件に従うとした

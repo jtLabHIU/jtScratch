@@ -20,6 +20,3 @@ micro:bit (GATT)の実機確認の残り：V1（gepit）で、LED・ボタン以
 
 - pogot（V2）：確認用プログラム（`microbit/jtscratch-gatt-check/main.ts` から作ったhex。9007で値を返す版）が書き込まれている。
 - gepit（V1）：土台のプログラムのV1用hex（`jtscratch-gatt-v1.hex`、LED・ボタン、アイコンなし）が書き込まれている。
-- s3hは停止している。editorの開発サーバーは起動したままの可能性がある。
-- 確認に使ったWindowsの `%LOCALAPPDATA%\Temp\jtscratch-check`（`seq.js` などのスクリプト）は、2026-12-16の作業のPCだけにある。
-  micro:bitの確認がすべて終わったら削除する（backlogに記載済み、ユーザーと約束済み）。
