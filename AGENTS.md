@@ -125,6 +125,9 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
     `cmd.exe /c "npm test"`
     Pythonのテスト（[s3hのREADME](repos/s3h/README.md) を参照）は、パッケージ作成や外部アプリの処理を変えたときにWSLで実行します。
 - VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
+- VMの統合テストのように、ユーザーのターミナルで起動中のs3hやeditorを止める必要がある作業は、
+  エージェントが自分で止めたり止めずに実行したりせず、Ctrl+Cで止めるようユーザーに頼み、止まったと聞いてから実行します。
+- 実機などでの確認をユーザーに頼むときは、以前に示した手順を参照させず、準備から期待する結果までの手順を毎回すべて示します。
 - `jtScratch start` をバックグラウンドで起動して止めると、Ctrl+Cの処理が走らずWindows側のプロセスが残ります。
   editorとs3hは、ユーザーのターミナルで起動してもらうのが確実です。残った場合は、コマンドラインの
   `jtScratch-start-…` のトークンを指定して `scripts/windows-stop.ps1` で止めます。
