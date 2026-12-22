@@ -269,6 +269,9 @@ can also occur after the startup check. Editor and s3h can still run separately.
 Ctrl+C stops only processes belonging to that command, not the other server
 or existing browser windows. Desktop may close without a save prompt; save
 the project first. Electron output is forwarded to the terminal.
+The output of each start is also written to `logs/start_scratch-editor.log`,
+`logs/start_scratch-desktop.log` or `logs/start_s3h.log`, replaced on each start,
+so that it can be read while the server runs (for example with `tail -f`).
 
 Builds overwrite generated workspace and Desktop files, and `build dist` or
 `build s3h` replaces the s3h package. Desktop builds change Windows npm's

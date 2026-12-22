@@ -196,6 +196,26 @@ class WindowsCommandsTests(unittest.TestCase):
                 self.assertFalse(any("windows-browser.ps1" in call for call in calls))
                 self.assertIn("http://localhost:8765/", result.stdout)
 
+    def test_start_writes_its_output_to_the_start_log(self):
+        self.mock("powershell.exe", (
+            'if [[ "$*" == *windows-port-check.ps1* ]]; then exit 0; fi\n'
+            'echo "started $*" >> "$CALLS"\n'
+            'echo "server output"\n'
+            'echo "server warning" >&2'
+        ))
+        log = self.addon / "logs/start_scratch-editor.log"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text("previous start\n")
+        result = self.run_command("start")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("server output", result.stdout)
+        self.assertIn("server warning", result.stderr)
+        self.assertNotIn("server warning", result.stdout)
+        content = log.read_text()
+        self.assertIn("server output", content)
+        self.assertIn("server warning", content)
+        self.assertNotIn("previous start", content)
+
     def test_start_reports_progress_before_editor_check_finishes(self):
         helper = self.scripts / "build-editor.sh"
         helper.write_text(

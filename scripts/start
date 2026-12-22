@@ -171,7 +171,8 @@ case "$target" in
         record_start editor || exit 1
         echo "Starting the scratch-editor development server on port $port..."
         echo "After compilation, open the editor manually: http://localhost:$port/"
-        windows_npm "$editor_dir" workspace-start "@scratch/scratch-gui" "$port"
+        start_log="$addon_dir/logs/start_scratch-editor.log"
+        start_command=(windows_npm "$editor_dir" workspace-start "@scratch/scratch-gui" "$port")
         ;;
     desktop)
         if ! "$addon_dir/scripts/build" desktop; then
@@ -180,7 +181,8 @@ case "$target" in
         fi
         record_start editor desktop || exit 1
         echo "Starting scratch-desktop on port $port..."
-        windows_npm "$desktop_dir" start "" "$port"
+        start_log="$addon_dir/logs/start_scratch-desktop.log"
+        start_command=(windows_npm "$desktop_dir" start "" "$port")
         ;;
     s3h)
         if [ ! -f "$s3h_dir/package.json" ] || [ ! -f "$s3h_dir/node_modules/electron/dist/electron.exe" ]; then
@@ -189,10 +191,33 @@ case "$target" in
         fi
         record_start s3h || exit 1
         echo "Starting s3h with source monitoring on port $port..."
-        windows_npm "$s3h_dir" s3h-start
+        start_log="$addon_dir/logs/start_s3h.log"
+        start_command=(windows_npm "$s3h_dir" s3h-start)
         ;;
 esac
+
+# Show the output and also write it to the start log, replaced on each start.
+# The command runs in this shell, so that its Ctrl+C handling receives the signal as before.
+# Its standard output and error go through separate tee processes to keep the error stream;
+# each tee ignores Ctrl+C so that the messages of stopping the Windows processes are kept too.
+if ! : > "$start_log"; then
+    echo "Error: Could not write the start log: $start_log" >&2
+    exit 1
+fi
+echo "The output is also written to $start_log"
+exec {start_out}> >(tee -i -a -- "$start_log")
+tee_out="$!"
+exec {start_err}> >(tee -i -a -- "$start_log" >&2)
+tee_err="$!"
+"${start_command[@]}" >&"$start_out" 2>&"$start_err"
 status="$?"
+exec {start_out}>&- {start_err}>&-
+unset log_failed
+wait "$tee_out" || log_failed="failed"
+wait "$tee_err" || log_failed="failed"
+if [ -n "$log_failed" ]; then
+    echo "Error: Could not write the start log: $start_log" >&2
+fi
 if [ "$status" == "130" ]; then exit 130; fi
 if [ "$status" != "0" ]; then
     echo "Error: $target start failed with status $status; inspect the messages above." >&2
