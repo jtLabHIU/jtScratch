@@ -28,13 +28,8 @@
 
 ## micro:bit拡張機能（micro:bit (GATT)・micro:bit (UART)）
 
-- micro:bit (GATT)で追加したブロックの実機確認の残り。V2は、s3hの `microbit/jtscratch-gatt-check` のプログラムと
-  `tests/jtV2microbit-gatt-check.sb3` で確かめる（MakeCodeの最新版でhexを作る）
-  - V1で、LED・ボタン以外のサービスの組み合わせ（2つまで）での各ブロックの動作。LED・ボタンは土台のプログラム
-    （`microbit/jtscratch-gatt`）で、加速度＋磁力計の加速度・傾き・磁力・ジェスチャーは確認済み。方角と校正も、
-    つなぐ前に本体で校正する形で確認済み。残りは温度＋端子
-- V1でイベントのハットを置ける数を、READMEに書くか。加速度＋磁力計では3つまでで、4つ目で020になった（LED＋ボタンは6つで接続できた）。
-  ほかの組み合わせでの数も確かめるか検討する
+- V1でイベントのハットを置ける数を、READMEに書くか。加速度＋磁力計では3つまでで、4つ目で020になった（LED＋ボタン、
+  温度＋端子は6つで接続できた）。ほかの組み合わせでの数も確かめるか検討する
 - micro:bit (UART)の確認用sb3を用意するか
 - hexに含まれるNordicのSoftDevice（V1はS110、V2はS113）に付くライセンスの原文の確認。公開されているmicro:bitの
   ランタイムのリポジトリでは見つからず、THIRD_PARTY_NOTICES.mdではNordicのSDKのライセンスの条件に従うとした

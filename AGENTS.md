@@ -139,6 +139,8 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
   アイコン画像のURL（`iconURL`）で見分けます。同じ画像を使う項目が2つあると、どちらを選んでも先の項目が追加されます
   （ブラウザのConsoleに `Encountered two children with the same key` が出ます）。同じ画像を使う場合は、
   別のファイル名で複製して使います（例：`microbit/microbit-uart.png`）。
+- 作業の区切りごとに、変更したリポジトリでコミットし、`jtScratch repos push` でpushします。コミットとpushはユーザーに
+  都度確認せずに行い、`records/handoff.md` にもコミット・pushの予定は書きません。
 - `records/backlog.md` から項目を外して見出しの下が空になっても、見出しは消さずに残します。
   新しい見出しが必要な場合は、ユーザーに確認してから追加します。
 
