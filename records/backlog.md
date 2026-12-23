@@ -15,20 +15,14 @@
 
 ## ビルド・配布・依存関係
 
-
 ## Bluetooth（s3h）
 
-- Windowsの他のBluetooth機器の利用への影響のうち、マウス・イヤホンなどの普段使う機器と、Classicの機器（EV3、iPhoneのテザリングなど）との同時利用。別のアプリのBluetooth LEとの共存は確認済み（同上）
-- BLEのLinux対応（同上）
+- BLEのLinux対応（「提案と検証順序」の対応結果）
 - 旧mBlock/RESTクライアント向けBLE/RESTの復旧。`mblock_mod` は `false` のままで、
   [jtDevREST.js](../repos/s3h/src/jtDevice/jtDevREST.js) は使われていない（「s3h本体への組み込み」「現状と残る課題」）
 - 値の解釈をScratch側からs3h側へ移すかの検討（readme_jtDevice.mdの構想。「s3h本体への組み込み」「現状と残る課題」）
 
 ## micro:bit拡張機能（micro:bit (GATT)・micro:bit (UART)）
-
-- micro:bit (UART)の確認用sb3を用意するか
-- hexに含まれるNordicのSoftDevice（V1はS110、V2はS113）に付くライセンスの原文の確認。公開されているmicro:bitの
-  ランタイムのリポジトリでは見つからず、THIRD_PARTY_NOTICES.mdではNordicのSDKのライセンスの条件に従うとした
 
 ## Tello・Wi-Fi・ネットワーク
 
