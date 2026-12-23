@@ -15,8 +15,6 @@
 
 ## ビルド・配布・依存関係
 
-- s3hのテスト「the wait for a reply depends on the command and ends when the device is disconnected」が、時間に左右されて
-  失敗することがある（2026-12-21に1回）。待ち時間をミリ秒単位で比べているため、幅を持たせて比べるように直す
 
 ## Bluetooth（s3h）
 
