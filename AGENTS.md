@@ -115,6 +115,7 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 
 - コミットは変更ごとに分け、コードの変更はコミットのたびにユーザーに確認します。文書だけの変更では、コミットも確認もせず次へ進み、
   次のコードの変更のコミットに含めます（引き継ぎの `records/handoff.md` は例外）。pushは、ユーザーに頼まれたときだけ行います。
+  テストが通ったらコミットする、のような予定を述べていても承認とはせず、条件が満たされたら結果を示して改めて確認します。
 - 確認して問題がなかった項目は `records/backlog.md` から外します。「問題が報告されたら見直す」のような項目は残しません。
 - `records/backlog.md` と `records/worklog.md` には、`build dist` などでのビルドし直しを促す項目を書きません。
 - 開発環境の準備は `jtScratch install` に一本化しています。nobleのHCI用のoptional依存関係は使いません。
@@ -139,8 +140,6 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
   アイコン画像のURL（`iconURL`）で見分けます。同じ画像を使う項目が2つあると、どちらを選んでも先の項目が追加されます
   （ブラウザのConsoleに `Encountered two children with the same key` が出ます）。同じ画像を使う場合は、
   別のファイル名で複製して使います（例：`microbit/microbit-uart.png`）。
-- 作業の区切りごとに、変更したリポジトリでコミットし、`jtScratch repos push` でpushします。コミットとpushはユーザーに
-  都度確認せずに行い、`records/handoff.md` にもコミット・pushの予定は書きません。
 - `records/backlog.md` から項目を外して見出しの下が空になっても、見出しは消さずに残します。
   新しい見出しが必要な場合は、ユーザーに確認してから追加します。
 
