@@ -28,8 +28,6 @@
 
 ## micro:bit拡張機能（micro:bit (GATT)・micro:bit (UART)）
 
-- V1でイベントのハットを置ける数を、READMEに書くか。加速度＋磁力計では3つまでで、4つ目で020になった（LED＋ボタン、
-  温度＋端子は6つで接続できた）。ほかの組み合わせでの数も確かめるか検討する
 - micro:bit (UART)の確認用sb3を用意するか
 - hexに含まれるNordicのSoftDevice（V1はS110、V2はS113）に付くライセンスの原文の確認。公開されているmicro:bitの
   ランタイムのリポジトリでは見つからず、THIRD_PARTY_NOTICES.mdではNordicのSDKのライセンスの条件に従うとした
