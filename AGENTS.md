@@ -75,9 +75,9 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 各リポジトリの責務は次のとおりです。
 
 - jtScratch: 環境の準備・有効化と、build・startの制御。
-- scratch-editor: GUI・VMと、拡張機能（jtMesh、jtTello、jtV2micro:bitなど）。
+- scratch-editor: GUI・VMと、拡張機能（jtMesh、jtTello、jtV2micro:bitなど）。デバイスから受け取った値の意味の解釈も、拡張機能で行います。
 - scratch-desktop: Desktopアプリ。よほどのことがない限り変更せず、変更が必要と考える場合はまずユーザーに提案する。
-- s3h: jtS3H本体（BLEなどのデバイス連携）、外部アプリの準備、ローカル実行用出力の検証と組み立て。
+- s3h: jtS3H本体（BLEなどのデバイス連携）、外部アプリの準備、ローカル実行用出力の検証と組み立て。デバイス連携では、値を解釈せずに中継し、行の区切りや命令と返答の対応付け、分割送信や送信の間隔など、通信の都合による処理だけを行います。
 
 このAGENTS.mdは必要に応じて更新してよいが、更新する前に方針をユーザーに確認する。
 
@@ -137,6 +137,9 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
   scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
   nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
 - s3hのjtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。
+  旧mBlock向けのBLE/REST（`startup.js` の `mblock_mod` の分岐と `jtDevREST.js`）は棚上げしています。
+  `jtDevBLE.js` を書き直したため、`mblock_mod` を `true` にしても動きません。必要になった場合は、ユーザーの依頼を受けて、
+  今のBLEホストの上に改めて実装し直します。
 - GUIの拡張機能の一覧（`scratch-gui/src/lib/libraries/extensions/index.jsx`）は、名前が `FormattedMessage` の項目を
   アイコン画像のURL（`iconURL`）で見分けます。同じ画像を使う項目が2つあると、どちらを選んでも先の項目が追加されます
   （ブラウザのConsoleに `Encountered two children with the same key` が出ます）。同じ画像を使う場合は、
