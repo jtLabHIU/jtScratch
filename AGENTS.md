@@ -125,6 +125,11 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
   - s3hのテストは、s3hを変更したらコミット前にWindows側で `npm test` を実行します。例（WSLから、s3hのディレクトリで）:
     `cmd.exe /c "npm test"`
     Pythonのテスト（[s3hのREADME](repos/s3h/README.md) を参照）は、パッケージ作成や外部アプリの処理を変えたときにWSLで実行します。
+- scratch-editorのjtLabのファイル（`scratch3_jt*`・`jtmicrobit/`・`src/io/helper.js` と、それらのテスト）を変更するときは、
+  そのファイルがESLintのエラーなしで通るようにします。変更した部分には警告を残さず、そのファイルにもともとある警告も、
+  できる範囲で直します。`@license` は `MIT` と書き、`@version` はセマンティックバージョニングの形にして、
+  日付の印を `+` のあとに残します（例：`0.2.0+261213a`）。ESLintは、WSLからscratch-vmのディレクトリで
+  `cmd.exe /c "node ..\..\node_modules\eslint\bin\eslint.js <ファイル>"` のように実行します。
 - VMの統合テストは、s3hが起動中だとポート5963に接続して終了せずタイムアウトします。s3hを止めてから実行します。
 - VMの統合テストのように、ユーザーのターミナルで起動中のs3hやeditorを止める必要がある作業は、
   エージェントが自分で止めたり止めずに実行したりせず、Ctrl+Cで止めるようユーザーに頼み、止まったと聞いてから実行します。
@@ -136,10 +141,8 @@ jtScratch repos delete <absolute-path-to-jtScratchRepos>
 - etrobo環境の `git` は、etroboのPATHを外して実行するラッパーです。nvmのNode.jsもPATHから外れるため、
   scratch-editorのコミット時のフック（commitlint）がシステムのNode.js v12で動いて失敗します。
   nvmで `.nvmrc` のNode.jsを有効にし、`/usr/bin/git` でコミットします。
-- s3hのjtDevice配下の未実装の仕組み（`jtDevREST.js` など）は変更しません。
-  旧mBlock向けのBLE/REST（`startup.js` の `mblock_mod` の分岐と `jtDevREST.js`）は棚上げしています。
-  `jtDevBLE.js` を書き直したため、`mblock_mod` を `true` にしても動きません。必要になった場合は、ユーザーの依頼を受けて、
-  今のBLEホストの上に改めて実装し直します。
+- 旧mBlock向けのBLE/RESTの仕組み（jtDeviceの `jtDevREST.js` と `startup.js` の `mblock_mod` の分岐）は削除しました。
+  必要になった場合は、ユーザーの依頼を受けて、今のBLEホストの上に改めて実装し直します。
 - GUIの拡張機能の一覧（`scratch-gui/src/lib/libraries/extensions/index.jsx`）は、名前が `FormattedMessage` の項目を
   アイコン画像のURL（`iconURL`）で見分けます。同じ画像を使う項目が2つあると、どちらを選んでも先の項目が追加されます
   （ブラウザのConsoleに `Encountered two children with the same key` が出ます）。同じ画像を使う場合は、

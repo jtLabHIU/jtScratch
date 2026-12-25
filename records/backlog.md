@@ -13,6 +13,18 @@
 
 ## micro:bit拡張機能（micro:bit (GATT)・micro:bit (UART)）
 
+- **【既知の問題】UART版をBluetoothで使うと、micro:bitからの送り出しが止まる**：2026-12-25、確認用sb3で値を読み続けると、
+  置いたままでも数十秒〜1分ほどごとに、micro:bitからの返答とイベントが止まった（pogot・zozugのどちらのV2でも同じ。電池・USB給電、
+  PCの再起動、WindowsのBluetoothのオフ・オンでも変わらない）。同じ場所・同じmicro:bitで、GATT版は安定していた。
+  - s3hは、止まったのを見つけて自動でつなぎ直す（s3h `f5f68d7`・`d2d7321`）が、そのとき実行中のブロックは失敗する。
+    コンパスの校正中は `hi` にも答えないため、校正中にもつなぎ直してしまい、校正のあとは値が戻らずリセットが要る。
+  - 送り出しが止まると、確認用sb3が読む音の大きさ（`sl`）の処理も止まり、micro:bitのマイクのランプの点滅が止まる。目印になる。
+  - 原因は、UARTの送り出しが20バイトごとに相手の確認を待つindicationであることとみている（GATT版の値は確認を待たない通知で届く）。
+    2026-12-23〜24に安定していた理由は分からない。s3hで同時に送る行を4つに絞る案は、効果がはっきりせず取り消した。
+  - 当面は、V2をBluetoothで使うときはGATT版を勧める。UART版は、手順2のUSBシリアルを主に使う（USBシリアルにはこの問題はないとみている）。
+  - 対処の候補（進め方の手順1で決める）：`pxt-jtscratch` に、indicationではなく通知で送る独自のBluetoothのサービスをC++で作る
+    （MakeCodeの拡張機能にC++を入れるため、V1への対応、固定のhexを作る版（V2はv7・V1はv4）でのコンパイル、手順6のWeb Bluetoothからの
+    使い方も合わせて検討する）。作らない場合は、Bluetoothでの利用をGATT版に任せる。
 ## Tello・Wi-Fi・ネットワーク
 
 - **Tello SDK 3.0への対応**：RoboMaster TT（`sdk?` に `30`）で使える、SDK 3.0で加わった命令（`motoron`・`motoroff`・`throwfly`・
@@ -133,43 +145,46 @@
    - 【要実機確認】教室のWi-FiやTelloと重なる周波数帯を避ける。Wi-Fiのチャンネル1・6・11が2.4GHz帯の大部分を占める
 
 ## 作業と方針
-1. jtDeviceアーキテクチャは廃案とし、srcディレクトリの整理を行いたい。
-2. jtScratchレポジトリはこのシステム全体を統合するもので、s3hはそのヘルパーである。その責務に基いてAGENTS.mdについてもそれぞれに分割したい。
-3. README.mdについては日本語化し、内容についても、開発者向けの内容と利用者向けの内容とに整理しつつjtScratchレポジトリとs3hレポジトリの責務に応じて分割したい
-4. s3hの旧来からある、readme_jtDevice.md・src/readme.md・readme_scratch.mdは特に陳腐化が著しいので、引き継ぐべき情報は引き継いでこれらを一掃したい。
-5. 進め方については開発者とエージェントが慎重に対話をしながら構築していきたい。
+1. jtScratchレポジトリはこのシステム全体を統合するもので、s3hはそのヘルパーである。その責務に基いてAGENTS.mdについてもそれぞれに分割したい。
+2. README.mdについては日本語化し、内容についても、開発者向けの内容と利用者向けの内容とに整理しつつjtScratchレポジトリとs3hレポジトリの責務に応じて分割したい
+3. 進め方については開発者とエージェントが慎重に対話をしながら構築していきたい。
 
 ## 実現に向けた進め方
 各手順の終わりに、テストと実機での確認を行い、結果をユーザーに示してから次へ進む。手順の中の細かい順番は、取りかかるときに対話で決める。
 
-1. s3hの整理（「作業と方針」の1と4）
-   - jtDeviceの使われていないファイルと、古い文書（`readme_jtDevice.md`・`src/readme.md`・`readme_scratch.md`）を整理する。
-     引き継ぐ情報は先に移す。s3hの動作は変えない（s3hの `npm test` と、s3h経由のmicro:bit・Telloの動作で確かめる）
-   - 手順2で `jtWebSockRepeater.js`・`jtDevBLE.js`・`jtDevMicrobit.js` から移植するため、その前に移植元を見通しよくしておく
-2. 共通の部分とキュー（技術的要素2の進める順番の1）
-   - VMに共通の部分とキューを作り、s3h経由の経路だけで今と同じに動かす。VMのテストと、GATT版・UART版（V1・V2）の実機で確かめる
-3. MakeCodeの拡張機能（技術的要素3）
+1. MakeCodeの拡張機能（技術的要素3）
    - 命令の実行（今の `main.ts` の命令の部分）、フリーメッセージ、命令を受け付けるかの切り替え、USBシリアルでの送受信を持つ拡張機能を作る
    - 拡張機能は新しいリポジトリ `jtLabHIU/pxt-jtscratch` に置く（MakeCodeはリポジトリの直下の `pxt.json` で拡張機能を取り込むため）。
      リポジトリは、MakeCodeにログインして「GitHubリポジトリを作成する」から作る（作るときはエージェントがユーザーに頼む）
    - `pxt-jtscratch` は、scratch-editor・scratch-desktop・s3hと同じく `jtScratchRepos` に含め、jtScratchで扱う
      （`install` のクローン、`repos/` のリンク、`repos pull|push|switch|delete` の対象。AGENTS.mdとREADMEも合わせて直す）
    - 拡張機能は `bluetooth` に依存させない（取り込んだプログラムで「無線」を使えるようにするため）
-   - Bluetoothの固定のhexは `microbit/jtscratch-uart` のプロジェクトで、版を固定してこの拡張機能を取り込んで作る（手順7）。
+   - Bluetoothの固定のhexは `microbit/jtscratch-uart` のプロジェクトで、版を固定してこの拡張機能を取り込んで作る（手順5）。
      拡張機能のコードは、固定のhexを作るMakeCodeの版（V2はv7、V1はv4）でもコンパイルできるようにする
    - `console.log` の出力先とV1の制約を実機で確かめる（技術的要素3の要実機確認）
-4. Web Serial（技術的要素2の進める順番の2）
-   - UART版の拡張機能にWeb Serialの経路を加える。模擬の `navigator.serial` のテストと、手順3の拡張機能を書き込んだ実機（`jtScratch start` のlocalhost）で確かめる
-5. GitHub Pagesでの配信（技術的要素2）
+   - Bluetoothの送り出しを、通知で送る独自のサービス（C++）にするかを決める（micro:bit拡張機能の見出しの既知の問題）
+2. Web Serial（技術的要素2の進める順番の2）
+   - UARTの行の扱いを `SerialPortal` として移植する（`Portal`・`HelperPortal`（s3h経由）・`CommandQueue` は作ってある。worklogの2026-12-25）
+   - UART版の拡張機能にWeb Serialの経路を加える。模擬の `navigator.serial` のテストと、手順1の拡張機能を書き込んだ実機（`jtScratch start` のlocalhost）で確かめる
+3. GitHub Pagesでの配信（技術的要素2）
    - jtLab用のワークフローを作り、editorを配信する（作業のときにワークフローの仕組みを説明しながら進める）
-   - ChromeBookから、手順4のWeb Serialを試す
-6. 複数台の無線の実機確認（技術的要素4の要実機確認）
-   - MakeCodeのプログラムで周波数帯・送信出力・送信の間隔を設定し、手順3・4・5の組み合わせで動かして確かめる
-7. 固定のhexの作り直し（技術的要素3）
-   - Bluetoothの固定のhex（V1・V2）を、手順3の拡張機能を取り込む形で作り直す。V1でメモリーが足りるかを確かめる（技術的要素3の要実機確認）。
+   - ChromeBookから、手順2のWeb Serialを試す
+4. 複数台の無線の実機確認（技術的要素4の要実機確認）
+   - MakeCodeのプログラムで周波数帯・送信出力・送信の間隔を設定し、手順1・2・3の組み合わせで動かして確かめる
+5. 固定のhexの作り直し（技術的要素3）
+   - Bluetoothの固定のhex（V1・V2）を、手順1の拡張機能を取り込む形で作り直す。V1でメモリーが足りるかを確かめる（技術的要素3の要実機確認）。
      足りない場合の扱いは、その結果を見て決める
-8. Web Bluetooth（技術的要素2の進める順番の3と4）
+6. Web Bluetooth（技術的要素2の進める順番の3と4）
+   - 特性の一覧を `BluetoothPortal` として移植する
    - UART版、GATT版の順にWeb Bluetoothの経路を加える。模擬の `navigator.bluetooth` のテストと、localhost・GitHub Pages・ChromeBookでの実機で確かめる
    - 再読み込みの後につなぎ直せるか（技術的要素2の要実機確認）を確かめる
-9. 文書の整理（「作業と方針」の2と3、技術的要素2のAGENTS.mdの見直し）
+7. 文書の整理（「作業と方針」の1と2、技術的要素2のAGENTS.mdの見直し）
    - 実装にあわせてAGENTS.mdの責務の記述を見直し、jtScratchとs3hに分ける。READMEを日本語化し、開発者向けと利用者向けに整理して分ける（文案はユーザーに確認する）
+8. scratch-editorのjtLabのファイルのESLintの是正（急がない）
+   - 2026-12-24の時点で、VMのESLintのエラーは大元のファイルでは0件、jtLabのファイルでは618件（`scratch3_jttello` 511、`scratch3_jtmesh` 99、
+     `scratch3_jthttp` 8）。VMの `npm test` は最初に `npm run lint` を実行するため、これらのエラーだけが原因で失敗する
+   - エラーの是正を1つのコミットにする。字下げ・空白・引用符など（約560件）は `eslint --fix` で直す。`no-console`（63件）は大元と同じ `util/log`
+     （`log.info`・`log.warn` など）に置き換える。`max-len` は、`eslint-disable` の規則の名前を `@stylistic/max-len` に直す。
+     VMの `npm test` が通ること、Tello・Mesh・HTTPの拡張機能の動作を確かめる
+   - 警告（jtLabのファイルで99件）の是正は別のコミットにする。`@license` は `MIT` だけにする（SPDX形式）。`@version` はセマンティックバージョニングの形にし、日付の印は `+` のあとに残す（例：`0.02.261213a` は `0.2.0+261213a`）。JSDocの説明の不足、未定義の型、
+     使っていない変数などを直す
