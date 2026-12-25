@@ -15,6 +15,10 @@
 		{
 			"name": "s3h",
 			"path": "repos/s3h"
+		},
+		{
+			"name": "pxt-jtscratch",
+			"path": "repos/pxt-jtscratch"
 		}
 	],
 	"settings": {

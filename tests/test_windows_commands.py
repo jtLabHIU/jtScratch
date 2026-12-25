@@ -862,7 +862,7 @@ class WindowsCommandsTests(unittest.TestCase):
                     )
 
     def test_install_uses_windows_npm_for_existing_repositories(self):
-        for name in ("scratch-editor", "scratch-desktop", "s3h"):
+        for name in ("scratch-editor", "scratch-desktop", "s3h", "pxt-jtscratch"):
             repository = self.desktop.parent / name
             if name == "scratch-desktop":
                 shutil.rmtree(repository / "node_modules")
@@ -968,6 +968,7 @@ class WindowsCommandsTests(unittest.TestCase):
             ("scratch-desktop", {"package.json": "{}"}),
             ("s3h", {"scripts/install-external-apps.sh": "exit 0\n",
                      "node_modules/electron/dist/electron.exe": "x"}),
+            ("pxt-jtscratch", {"pxt.json": "{}"}),
         ):
             seed = self.root / "seed" / name
             for path, content in files.items():
@@ -1032,6 +1033,10 @@ class WindowsCommandsTests(unittest.TestCase):
         dirty = old / "s3h/untracked.txt"
         dirty.write_text("x")
         self.assertIn("untracked.txt", refused("Uncommitted changes"))
+        extension = old / "pxt-jtscratch/untracked.txt"
+        dirty.rename(extension)
+        self.assertIn(str(extension.parent), refused("Uncommitted changes"))
+        extension.rename(dirty)
         git("add", "-A", cwd=old / "s3h")
         git("stash", cwd=old / "s3h")
         refused("Stashes in")
@@ -1202,7 +1207,7 @@ class WindowsCommandsTests(unittest.TestCase):
         old = base / "old repos"
         for location in (current, old):
             location.mkdir()
-            for name in ("scratch-editor", "scratch-desktop", "s3h"):
+            for name in ("scratch-editor", "scratch-desktop", "s3h", "pxt-jtscratch"):
                 git("clone", "-q", str(seed), str(location / name))
         link = self.addon / "repos"
         link.unlink()
@@ -1230,7 +1235,7 @@ class WindowsCommandsTests(unittest.TestCase):
             self.assertNotEqual(status, 0)
             self.assertIn(message, stderr)
             for location in (current, old):
-                for name in ("scratch-editor", "scratch-desktop", "s3h"):
+                for name in ("scratch-editor", "scratch-desktop", "s3h", "pxt-jtscratch"):
                     self.assertTrue((location / name / ".git/HEAD").is_file())
 
         for arguments in ((), ("relative",), (str(old), "extra")):
@@ -1391,6 +1396,8 @@ class WindowsCommandsTests(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(repository)], check=True)
             subprocess.run([*git, "-C", str(repository), "add", "package.json", "package-lock.json"], check=True)
             subprocess.run([*git, "-C", str(repository), "commit", "-q", "-m", "init"], check=True)
+        # pxt-jtscratch has no package files, so npm must not run for it.
+        subprocess.run(["git", "init", "-q", str(self.desktop.parent / "pxt-jtscratch")], check=True)
         (self.desktop.parent / "s3h/node_modules/electron/dist").mkdir(parents=True)
         (self.desktop.parent / "s3h/node_modules/electron/dist/electron.exe").touch()
         (self.desktop.parent / "s3h/scripts").mkdir()
@@ -1409,7 +1416,7 @@ class WindowsCommandsTests(unittest.TestCase):
         # Simulate Windows npm rewriting the lock file of the repository being installed,
         # in install order; the desktop lock file also changes content.
         self.mock("powershell.exe", (
-            'if [[ "$*" == *"-Action install"* ]]; then\n'
+            'if [[ "$*" == *"-Action "*install* ]]; then\n'
             '    count="$(cat "$REPOS/count" 2>/dev/null || echo 0)"\n'
             '    names=(scratch-editor scratch-desktop s3h)\n'
             '    name="${names[$count]}"\n'
@@ -1424,6 +1431,7 @@ class WindowsCommandsTests(unittest.TestCase):
             env=self.environment, capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.desktop.parent / "count").read_text().strip(), "3")
         for name in ("scratch-editor", "s3h"):
             mode = (self.desktop.parent / name / "package-lock.json").stat().st_mode & 0o777
             self.assertEqual(mode, 0o644, name)

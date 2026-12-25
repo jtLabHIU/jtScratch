@@ -9,7 +9,7 @@ addon_name="jtScratch"
 # Resolve the addon directory and script revision used by --version.
 addon_dir="$ETROBO_ADDON/$addon_name"
 ver="$(git -C "$addon_dir" log -1 --date=short --format="%cd.%h" -- scripts/repos 2>/dev/null)"
-usage="usage: jtScratch repos pull|push [editor|desktop|s3h|jtScratch ...]
+usage="usage: jtScratch repos pull|push [editor|desktop|s3h|pxt|jtScratch ...]
        jtScratch repos switch [--force-clean] </absolute/path/to/jtScratchRepos>
        jtScratch repos delete </absolute/path/to/jtScratchRepos>"
 
@@ -80,7 +80,7 @@ delete_location() {
 
     # Find the repositories and stop if deleting them would lose work.
     unset blocked
-    for name in scratch-editor scratch-desktop s3h; do
+    for name in scratch-editor scratch-desktop s3h pxt-jtscratch; do
         repository="$location/$name"
         if [ ! -e "$repository" ] && [ ! -L "$repository" ]; then
             continue
@@ -182,12 +182,13 @@ fi
 shift
 
 # Select the targets; all repositories when none is given.
-unset select_editor select_desktop select_s3h select_addon
+unset select_editor select_desktop select_s3h select_pxt select_addon
 for argument in "$@"; do
     case "$argument" in
         editor) select_editor="selected" ;;
         desktop) select_desktop="selected" ;;
         s3h) select_s3h="selected" ;;
+        pxt) select_pxt="selected" ;;
         jtScratch|jtscratch) select_addon="selected" ;;
         *)
             echo "Error: Invalid repos target: $argument. $usage" >&2
@@ -195,16 +196,19 @@ for argument in "$@"; do
             ;;
     esac
 done
-if [ -z "$select_editor" ] && [ -z "$select_desktop" ] && [ -z "$select_s3h" ] && [ -z "$select_addon" ]; then
+if [ -z "$select_editor" ] && [ -z "$select_desktop" ] && [ -z "$select_s3h" ] &&
+   [ -z "$select_pxt" ] && [ -z "$select_addon" ]; then
     select_editor="selected"
     select_desktop="selected"
     select_s3h="selected"
+    select_pxt="selected"
     select_addon="selected"
 fi
 targets=()
 if [ -n "$select_editor" ]; then targets+=(editor); fi
 if [ -n "$select_desktop" ]; then targets+=(desktop); fi
 if [ -n "$select_s3h" ]; then targets+=(s3h); fi
+if [ -n "$select_pxt" ]; then targets+=(pxt); fi
 # The addon goes last: pulling it may replace this script, which Git does by writing new files.
 if [ -n "$select_addon" ]; then targets+=(jtScratch); fi
 
@@ -220,8 +224,8 @@ pull_repository() {
     local repo_dir="$2"
 
     # Do not change sources while a build or start of the same target is running.
-    # The addon itself has no build lock.
-    if [ "$target" != "jtScratch" ] && ! lock_target "$target"; then
+    # The MakeCode extension and the addon itself have no build lock.
+    if [ "$target" != "pxt" ] && [ "$target" != "jtScratch" ] && ! lock_target "$target"; then
         return 1
     fi
     if ! git -C "$repo_dir" pull --ff-only; then
@@ -257,6 +261,7 @@ for target in "${targets[@]}"; do
         editor) repository="scratch-editor"; repo_dir="$addon_dir/repos/scratch-editor" ;;
         desktop) repository="scratch-desktop"; repo_dir="$addon_dir/repos/scratch-desktop" ;;
         s3h) repository="s3h"; repo_dir="$addon_dir/repos/s3h" ;;
+        pxt) repository="pxt-jtscratch"; repo_dir="$addon_dir/repos/pxt-jtscratch" ;;
         jtScratch) repository="jtScratch"; repo_dir="$addon_dir" ;;
     esac
     echo "== $action $repository"

@@ -11,10 +11,13 @@ addon exposes that directory at `repos` through a symbolic link, so the
 filesystem containing the addon must support symbolic links (for example,
 NTFS).
 
-The installer clones `scratch-editor`, `scratch-desktop`, and then `s3h` when
+The installer clones `scratch-editor`, `scratch-desktop`, `s3h`, and then
+`pxt-jtscratch` (the MakeCode extension for micro:bit) when
 their directories do not already exist. Existing Git repositories are reused
-without cloning, and the installer runs `npm install` for all three repositories,
-including existing checkouts. Activation requires all three repositories. On Windows this uses
+without cloning, and the installer runs `npm install` for all of them except
+`pxt-jtscratch`, which has no npm dependencies, including existing checkouts.
+Activation requires all four repositories, so after updating from a version
+without `pxt-jtscratch`, run `jtScratch install` once. On Windows this uses
 Windows npm after installing Windows Node.js; the repository location must be
 on a Windows drive, not the WSL filesystem. Windows npm runs lifecycle scripts
 sequentially (`--foreground-scripts`) to avoid races in native package caches;
@@ -56,7 +59,8 @@ in place. If nothing else on the system uses them, remove them manually with
 other applications, so keep it). In WSL, the installer also installs nvm-windows
 through winget and activates the Node.js version from `.nvmrc` for Windows-side
 debugging. Logs are written separately to `logs/install_scratch-editor.log`,
-`logs/install_scratch-desktop.log`, `logs/install_s3h.log`, and `logs/windows-node.log`.
+`logs/install_scratch-desktop.log`, `logs/install_s3h.log`,
+`logs/install_pxt-jtscratch.log`, and `logs/windows-node.log`.
 
 Only when `ETROBO_OS=win`, the installer invokes s3h's external application
 installer after preparing dependencies. This may download applications and
@@ -69,9 +73,9 @@ Other operating systems do not install these applications.
 repositories without cloning missing ones. If repositories or `.nvmrc` are
 missing, it asks you to run `jtScratch install` with the repository location.
 When the Node.js version cannot be determined, Node.js and npm dependencies
-are not installed. Missing s3h also makes the installation incomplete. Activation
+are not installed. Missing s3h or pxt-jtscratch also makes the installation incomplete. Activation
 runs the installer (with `--no-clone` for managed activation) when any of the
-three repositories is missing.
+four repositories is missing.
 An existing `repos` link is used when no location is
 specified; an incomplete setup does not create a new link.
 
@@ -124,13 +128,13 @@ The campus network's UTM inspects HTTPS traffic, so commands such as
 ## Update repositories
 
 ```sh
-jtScratch repos pull [editor|desktop|s3h|jtScratch ...]
-jtScratch repos push [editor|desktop|s3h|jtScratch ...]
+jtScratch repos pull [editor|desktop|s3h|pxt|jtScratch ...]
+jtScratch repos push [editor|desktop|s3h|pxt|jtScratch ...]
 ```
 
 These commands update or publish scratch-editor (`editor`), scratch-desktop
-(`desktop`), s3h, and this addon itself (`jtScratch`, including `records/`)
-with fast-forward only; without a target they handle all four, with the addon
+(`desktop`), s3h, pxt-jtscratch (`pxt`), and this addon itself (`jtScratch`,
+including `records/`) with fast-forward only; without a target they handle all five, with the addon
 last because pulling it may replace the running scripts. `pull` runs
 `git pull --ff-only` on the current branch. For scratch-editor,
 scratch-desktop, and s3h it takes the same lock as `build` and `start` for that
@@ -158,8 +162,8 @@ before that, the old location stays in use and the same command resumes.
 - It stops without changes when a repository in the old location has
   uncommitted changes, unpushed commits, stashes, or an unfinished Git
   operation, or while a `build` or `start` is running. Commit and push first.
-- With `--force-clean`, existing `scratch-editor`, `scratch-desktop`, and `s3h`
-  in the new location are permanently deleted **without checking for unsaved
+- With `--force-clean`, existing `scratch-editor`, `scratch-desktop`, `s3h`, and
+  `pxt-jtscratch` in the new location are permanently deleted **without checking for unsaved
   work**, and cloned again. Other files there are kept. The location in use is
   never deleted and is still checked for unsaved work.
 - It asks for confirmation, so it needs a terminal; `--no-clone` cannot switch.
@@ -181,7 +185,7 @@ jtScratch repos delete </absolute/path/to/jtScratchRepos>
 ```
 
 After confirmation, this permanently deletes `scratch-editor`,
-`scratch-desktop`, and `s3h` in that location, including build outputs and
+`scratch-desktop`, `s3h`, and `pxt-jtscratch` in that location, including build outputs and
 files ignored by Git. Other files there are kept, and the directory itself is
 removed only when it becomes empty. The command stops without deleting
 anything when:
@@ -342,7 +346,7 @@ repositories and applications it installs have their own licenses:
 
 - scratch-editor and scratch-desktop: AGPL-3.0, as modified by jtLab (see
   `NOTICE.md` in each repository)
-- s3h: MIT License
+- s3h and pxt-jtscratch: MIT License
 - WiFiManager and ffplay, downloaded for s3h: MIT License and GPL v3
 
 The built output, such as `jtS3H-win32-x64`, is meant for use on the computer

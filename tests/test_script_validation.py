@@ -244,7 +244,8 @@ class ScriptValidationTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("not a Git repository", result.stderr)
-            subprocess.run(["git", "init", "-q", str(target / "s3h")], check=True)
+            for name in ("s3h", "pxt-jtscratch"):
+                subprocess.run(["git", "init", "-q", str(target / name)], check=True)
             (target / "s3h/scripts").mkdir()
             (target / "s3h/scripts/install-external-apps.sh").write_text('echo "external apps" >> "$CALLS"\n')
             desktop_log = (addon / "logs/install_scratch-desktop.log").read_text()
@@ -431,6 +432,7 @@ class ScriptValidationTests(unittest.TestCase):
                     "https://github.com/jtLabHIU/scratch-editor.git",
                     "https://github.com/jtLabHIU/scratch-desktop.git",
                     "https://github.com/jtLabHIU/s3h.git",
+                    "https://github.com/jtLabHIU/pxt-jtscratch.git",
                 ],
             )
 
@@ -449,7 +451,8 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(
                 (root / "calls").read_text().splitlines(),
-                ["https://github.com/jtLabHIU/scratch-desktop.git"],
+                ["https://github.com/jtLabHIU/scratch-desktop.git",
+                 "https://github.com/jtLabHIU/pxt-jtscratch.git"],
             )
             self.assertTrue((existing / "scratch-desktop/.git").is_dir())
             self.assertTrue((root / "repos/s3h/.git").is_dir())
@@ -460,7 +463,7 @@ class ScriptValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             addon = root / "jtScratch"
-            for name in ("scratch-editor", "scratch-desktop", "s3h"):
+            for name in ("scratch-editor", "scratch-desktop", "s3h", "pxt-jtscratch"):
                 subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
             (addon / "repos/scratch-editor/.nvmrc").write_text("20\n")
             scripts = addon / "scripts"
@@ -496,7 +499,7 @@ class ScriptValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             addon = root / "jtScratch"
-            for name in ("scratch-editor", "scratch-desktop", "s3h"):
+            for name in ("scratch-editor", "scratch-desktop", "s3h", "pxt-jtscratch"):
                 subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
             nvmrc = addon / "repos/scratch-editor/.nvmrc"
             nvmrc.write_text("24.22.2\n")
@@ -652,11 +655,11 @@ class ScriptValidationTests(unittest.TestCase):
                  "rebuild-dependencies scratch-desktop", "build desktop --refresh", "shell activated"],
             )
 
-    def test_activation_requires_all_repositories_including_s3h(self):
+    def test_activation_requires_all_repositories(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             addon = root / "jtScratch"
-            for name in ("scratch-editor", "scratch-desktop", "s3h"):
+            for name in ("scratch-editor", "scratch-desktop", "s3h", "pxt-jtscratch"):
                 subprocess.run(["git", "init", "-q", str(addon / "repos" / name)], check=True)
             (addon / "repos/scratch-editor/.nvmrc").write_text("20\n")
             scripts = addon / "scripts"
@@ -699,14 +702,18 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertEqual(capture.read_text(), "activated")
             self.assertEqual(calls.read_text(), "")
 
-            # Missing s3h triggers the installer like the other repositories.
-            shutil.rmtree(addon / "repos/s3h")
-            result = activate("workspace")
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(calls.read_text().splitlines(), ["install --no-clone"])
-            self.assertEqual(capture.read_text(), "activated")
+            # Missing s3h or pxt-jtscratch triggers the installer like the other repositories.
+            for name in ("pxt-jtscratch", "s3h"):
+                with self.subTest(missing=name):
+                    (addon / "repos" / name).rename(root / name)
+                    result = activate("workspace")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(calls.read_text().splitlines(), ["install --no-clone"])
+                    self.assertEqual(capture.read_text(), "activated")
+                    (root / name).rename(addon / "repos" / name)
 
-            # Direct activation installs without --no-clone so that s3h can be cloned.
+            # Direct activation installs without --no-clone so that missing repositories can be cloned.
+            shutil.rmtree(addon / "repos/s3h")
             installer.write_text('#!/bin/sh\necho "install $*" >> "$CALLS"\nexit 1\n')
             result = activate("")
             self.assertNotEqual(result.returncode, 0)
@@ -743,6 +750,7 @@ class ScriptValidationTests(unittest.TestCase):
                 ("scratch-editor", addon / "repos/scratch-editor"),
                 ("scratch-desktop", addon / "repos/scratch-desktop"),
                 ("s3h", addon / "repos/s3h"),
+                ("pxt-jtscratch", addon / "repos/pxt-jtscratch"),
             ):
                 remote = root / "remotes" / f"{name}.git"
                 git("init", "-q", "--bare", "-b", "main", str(remote))
@@ -791,7 +799,25 @@ class ScriptValidationTests(unittest.TestCase):
             self.assertTrue((editor / "remote-change").exists())
             self.assertTrue((addon / "addon-change").exists())
             self.assertIn("jtScratch repos pull completed.", result.stdout)
-            self.assertLess(result.stdout.index("== pull s3h"), result.stdout.index("== pull jtScratch"))
+            self.assertEqual(
+                [line for line in result.stdout.splitlines() if line.startswith("== ")],
+                ["== pull scratch-editor", "== pull scratch-desktop", "== pull s3h",
+                 "== pull pxt-jtscratch", "== pull jtScratch"],
+            )
+
+            # The MakeCode extension can be pulled and pushed on its own.
+            commit(root / "seed/pxt-jtscratch", "extension-change")
+            git("push", "-q", "origin", "main", cwd=root / "seed/pxt-jtscratch")
+            result = repos("pull", "pxt")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((addon / "repos/pxt-jtscratch/extension-change").exists())
+            commit(addon / "repos/pxt-jtscratch", "extension-local")
+            result = repos("push", "pxt")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                git("rev-parse", "main", cwd=root / "remotes/pxt-jtscratch.git"),
+                git("rev-parse", "HEAD", cwd=addon / "repos/pxt-jtscratch"),
+            )
 
             # The addon itself can be pushed on its own.
             commit(addon, "addon-local")

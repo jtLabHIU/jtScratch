@@ -128,7 +128,7 @@ if [ -n "$switch_from" ]; then
 
     # Stop if anything that cannot be cloned again would be left behind.
     unset leftover
-    for name in scratch-editor scratch-desktop s3h; do
+    for name in scratch-editor scratch-desktop s3h pxt-jtscratch; do
         if [ ! -e "$switch_from/$name" ]; then
             continue
         fi
@@ -156,7 +156,7 @@ if [ -n "$switch_from" ]; then
             echo "  This directory does not exist now, so it could not be checked for unsaved work."
         fi
         echo "They will be switched to: $jt_scratch_repos"
-        for name in scratch-editor scratch-desktop s3h; do
+        for name in scratch-editor scratch-desktop s3h pxt-jtscratch; do
             if [ -n "$force_clean" ] && { [ -e "$jt_scratch_repos/$name" ] || [ -L "$jt_scratch_repos/$name" ]; }; then
                 echo "  $name: DELETE $jt_scratch_repos/$name without checking for unsaved work, and clone"
             elif [ -e "$jt_scratch_repos/$name" ]; then
@@ -478,6 +478,11 @@ install_repository() {
         fi
     fi
 
+    # The MakeCode extension has no npm dependencies.
+    if [ "$name" == "pxt-jtscratch" ]; then
+        return
+    fi
+
     # Install and activate the editor's required Node.js version.
     if [ "$name" == "scratch-editor" ]; then
         if [ ! -f "$repo_dir/.nvmrc" ]; then
@@ -554,7 +559,7 @@ echo "Logs will be stored in: $logs_dir"
 
 # Delete the repositories to be cloned again; links inside them are removed without following them.
 if [ -n "$force_clean" ]; then
-    for name in scratch-editor scratch-desktop s3h; do
+    for name in scratch-editor scratch-desktop s3h pxt-jtscratch; do
         if [ ! -e "$jt_scratch_repos/$name" ] && [ ! -L "$jt_scratch_repos/$name" ]; then
             continue
         fi
@@ -570,6 +575,7 @@ fi
 install_repository "scratch-editor" "https://github.com/jtLabHIU/scratch-editor.git"
 install_repository "scratch-desktop" "https://github.com/jtLabHIU/scratch-desktop.git"
 install_repository "s3h" "https://github.com/jtLabHIU/s3h.git"
+install_repository "pxt-jtscratch" "https://github.com/jtLabHIU/pxt-jtscratch.git"
 
 # Set up Windows Node.js after the Linux installation.
 if [ "$ETROBO_OS" == "win" ] && [ -n "$node_ready" ]; then

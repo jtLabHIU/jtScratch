@@ -132,7 +132,7 @@ fi
 
 # Check all required repositories before deciding whether to install.
 unset repositories_missing
-for repository in scratch-editor scratch-desktop s3h; do
+for repository in scratch-editor scratch-desktop s3h pxt-jtscratch; do
     repo_dir="$addon_dir/repos/$repository"
     if [ ! -d "$repo_dir" ] || { [ ! -d "$repo_dir/.git" ] && [ ! -f "$repo_dir/.git" ]; }; then
         repositories_missing="missing"
